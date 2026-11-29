@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <a class="kfrp-skip-link" href="#mainViewport">跳到主要内容</a>
   <!-- Strict Pre-Authentication Gate: Zero panel DOM or state exposure prior to login -->
   <section id="loginGate" class="yc-login-stage" aria-label="登录验证">
     <div id="loginBgLayer" class="yc-login-bg-layer"></div>
@@ -61,7 +62,13 @@
   <!-- Authenticated Application Shell (Mounted ONLY after session verification) -->
   <div id="appShell" class="yc-app-shell" hidden>
     <header class="yc-topbar">
-      <div class="yc-brand" data-nav="home" role="button" tabindex="0">
+      <button type="button" id="kfrpNavToggle" class="kfrp-nav-toggle" aria-label="打开分区导航" aria-expanded="false" aria-controls="kfrpTopNav">
+        <span class="kfrp-nav-toggle-bar" aria-hidden="true"></span>
+        <span class="kfrp-nav-toggle-bar" aria-hidden="true"></span>
+        <span class="kfrp-nav-toggle-bar" aria-hidden="true"></span>
+      </button>
+
+      <div class="yc-brand" data-nav="home" role="button" tabindex="0" aria-label="返回主舞台">
         <img src="assets/s_31.webp" alt="KurumiFrp" class="yc-brand-avatar" />
         <div class="yc-brand-text">
           <span class="yc-brand-name">KurumiFrp</span>
@@ -69,7 +76,7 @@
         </div>
       </div>
 
-      <nav class="yc-topnav" aria-label="主导航">
+      <nav id="kfrpTopNav" class="yc-topnav" aria-label="主导航">
         <button type="button" class="yc-nav-item is-active" data-nav="home">
           <span class="yc-nav-en">HOME</span>
           <span class="yc-nav-zh">主舞台</span>
@@ -96,7 +103,9 @@
       </nav>
 
       <div class="yc-top-actions">
-        <button type="button" id="topSchemeBtn" class="yc-scheme-chip" title="切换独立配置方案">
+        <button type="button" id="kfrpDirtyChip" class="kfrp-dirty-chip" hidden title="点此保存当前视图（Ctrl/Cmd+S）">● 有未保存修改 · 点此保存</button>
+        <button type="button" id="kfrpConnChip" class="kfrp-conn-chip" hidden role="status">连接后端失败 · 点此重试</button>
+        <button type="button" id="topSchemeBtn" class="yc-scheme-chip" title="切换独立配置方案" aria-label="切换独立配置方案">
           <span class="yc-dot yc-dot-ok"></span>
           <span id="topSchemeLabel">默认配置方案</span>
         </button>
@@ -105,7 +114,9 @@
       </div>
     </header>
 
-    <main id="mainViewport" class="yc-main-viewport">
+    <div id="kfrpNavScrim" class="kfrp-nav-scrim" hidden></div>
+
+    <main id="mainViewport" class="yc-main-viewport" tabindex="-1">
       <!-- View 1: HOME (Yuimi-Chaya Kisara Full-Bleed Stage) -->
       <section id="viewHome" class="yc-view yc-home-stage">
         <div id="homeSlidesContainer" class="yc-home-slides"></div>
@@ -131,15 +142,15 @@
             <strong id="homeCapsuleTitle" class="yc-capsule-name">古典藏书阁斜阳</strong>
           </div>
           <div class="yc-capsule-btns">
-            <button type="button" id="homePrevSlideBtn" class="yc-icon-btn" title="上一张插画">‹</button>
-            <button type="button" id="homeNextSlideBtn" class="yc-icon-btn" title="下一张插画">›</button>
-            <button type="button" id="homeStripToggleBtn" class="yc-icon-btn" title="展开/收起壁纸胶片">⊞</button>
+            <button type="button" id="homePrevSlideBtn" class="yc-icon-btn" title="上一张插画" aria-label="上一张插画">‹</button>
+            <button type="button" id="homeNextSlideBtn" class="yc-icon-btn" title="下一张插画" aria-label="下一张插画">›</button>
+            <button type="button" id="homeStripToggleBtn" class="yc-icon-btn" title="展开/收起壁纸胶片" aria-label="展开或收起壁纸胶片" aria-expanded="false" aria-controls="homeFilmstrip">⊞</button>
           </div>
         </div>
 
         <!-- Bottom-Right Rectangular Outlined Buttons (Yuimi-Chaya signature right-corner action bar) -->
         <div class="yc-home-actions-br">
-          <button type="button" id="homeAutoBtn" class="yc-rect-btn is-on">AUTO 轮播 · ON</button>
+          <button type="button" id="homeAutoBtn" class="yc-rect-btn is-on" aria-pressed="true">AUTO 轮播 · ON</button>
           <button type="button" class="yc-rect-btn" data-nav-jump="frps">FRPS 服务端 →</button>
           <button type="button" class="yc-rect-btn" data-nav-jump="frpc">FRPC 客户端 →</button>
           <button type="button" class="yc-rect-btn" data-nav-jump="topology">远控与 P2P →</button>
@@ -147,11 +158,11 @@
       </section>
 
       <!-- View 2: FRPS Server Section (Yuimi-Chaya WORKS + BLOG Grid Layout) -->
-      <section id="viewFrps" class="yc-view yc-editorial-page" hidden>
+      <section id="viewFrps" class="yc-view yc-editorial-page" hidden aria-labelledby="heroFrpsTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
             <span class="yc-hero-en">FRPS SERVER &amp; CONNECTED CLIENTS</span>
-            <h2 class="yc-hero-zh">FRPS 服务端与接入实例远控</h2>
+            <h2 class="yc-hero-zh" id="heroFrpsTitle">FRPS 服务端与接入实例远控</h2>
             <p class="yc-hero-desc">
               独立管理本机所有 <code>frps</code> 服务端实例（覆盖监听、虚拟主机、OIDC/Token 鉴权、QUIC/TLS、SSH 隧道网关、HTTP 插件与连接限流看板），并可直接通过已建立的实例连接远控任意接入的 <code>frpc</code> 客户端配置。
             </p>
@@ -164,17 +175,17 @@
         </div>
 
         <div class="yc-workspace-container">
-          <aside id="frpsSidebar" class="yc-sidebar"></aside>
+          <aside id="frpsSidebar" class="yc-sidebar" aria-label="FRPS 实例目录"></aside>
           <div id="frpsMainPane" class="yc-content-pane"></div>
         </div>
       </section>
 
       <!-- View 3: FRPC Client Section -->
-      <section id="viewFrpc" class="yc-view yc-editorial-page" hidden>
+      <section id="viewFrpc" class="yc-view yc-editorial-page" hidden aria-labelledby="heroFrpcTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
             <span class="yc-hero-en">FRPC CLIENT &amp; FULL TUNNEL STUDIO</span>
-            <h2 class="yc-hero-zh">FRPC 客户端与全功能隧道管理</h2>
+            <h2 class="yc-hero-zh" id="heroFrpcTitle">FRPC 客户端与全功能隧道管理</h2>
             <p class="yc-hero-desc">
               每个 <code>frpc</code> 实例严格遵循连接权限边界，仅管理自身配置与隧道规则；原生支持全部 8 种隧道协议、端口段批量映射、全部 10 种官方客户端插件、负载均衡、健康检查、访问端（Visitor）及 UI ⇄ TOML 双向实时同步。
             </p>
@@ -187,17 +198,17 @@
         </div>
 
         <div class="yc-workspace-container">
-          <aside id="frpcSidebar" class="yc-sidebar"></aside>
+          <aside id="frpcSidebar" class="yc-sidebar" aria-label="FRPC 客户端目录"></aside>
           <div id="frpcMainPane" class="yc-content-pane"></div>
         </div>
       </section>
 
       <!-- View 4: TOPOLOGY (Connection-Based Remote Control & P2P Coordinator) -->
-      <section id="viewTopology" class="yc-view yc-editorial-page" hidden>
+      <section id="viewTopology" class="yc-view yc-editorial-page" hidden aria-labelledby="heroTopologyTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
             <span class="yc-hero-en">INSTANCE LINK TOPOLOGY &amp; P2P MESH</span>
-            <h2 class="yc-hero-zh">跨实例连接拓扑与 P2P 协同中心</h2>
+            <h2 class="yc-hero-zh" id="heroTopologyTitle">跨实例连接拓扑与 P2P 协同中心</h2>
             <p class="yc-hero-desc">
               基于真实的 <code>frpc → frps</code> 实例连接关系自动构建控制平面：服务端可跨公网/NAT 直接管理已连入的客户端实例配置，并协同多台无公网 IP 主机（如家里电脑 C 与朋友电脑 E）一键打通 <code>XTCP</code> 点对点直连隧道。
             </p>
@@ -206,17 +217,17 @@
         </div>
 
         <div class="yc-workspace-container">
-          <aside id="topologySidebar" class="yc-sidebar"></aside>
+          <aside id="topologySidebar" class="yc-sidebar" aria-label="拓扑与 P2P 导航"></aside>
           <div id="topologyMainPane" class="yc-content-pane"></div>
         </div>
       </section>
 
       <!-- View 5: SYSTEM & CURATED KURUMI GALLERY -->
-      <section id="viewSystem" class="yc-view yc-editorial-page" hidden>
+      <section id="viewSystem" class="yc-view yc-editorial-page" hidden aria-labelledby="heroSystemTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
             <span class="yc-hero-en">APPLICATION CONTROL &amp; CURATED GALLERY</span>
-            <h2 class="yc-hero-zh">应用控制、无缝热更新与精选画廊</h2>
+            <h2 class="yc-hero-zh" id="heroSystemTitle">应用控制、无缝热更新与精选画廊</h2>
             <p class="yc-hero-desc">
               管理多套独立工作区配置方案、默认内置轻量压缩 WebP 并支持一键从 GitHub 仓库按需拉取 SHA-256 校验原画质素材包、热更新上游官方 <code>fatedier/frp</code> 核心与本体，并维护单用户登录凭据。
             </p>
@@ -225,7 +236,7 @@
         </div>
 
         <div class="yc-workspace-container">
-          <aside id="systemSidebar" class="yc-sidebar"></aside>
+          <aside id="systemSidebar" class="yc-sidebar" aria-label="应用与画廊目录"></aside>
           <div id="systemMainPane" class="yc-content-pane"></div>
         </div>
       </section>
@@ -234,7 +245,7 @@
 
   <!-- Universal Modal Container (Tunnel Editor, TOML Import, Policy Editor, Lightbox, Confirmations) -->
   <div id="modalBackdrop" class="yc-modal-backdrop" hidden>
-    <div id="modalDialog" class="yc-modal-dialog" role="dialog" aria-modal="true"></div>
+    <div id="modalDialog" class="yc-modal-dialog" role="dialog" aria-modal="true" aria-label="对话框"></div>
   </div>
 
   <!-- Toast Stack -->
