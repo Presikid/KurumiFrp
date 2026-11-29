@@ -9,3 +9,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# meow-memory 记忆库（隐藏目录，误删无法恢复，禁止入库）
+/.dsh-meow/
