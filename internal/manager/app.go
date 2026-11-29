@@ -33,7 +33,7 @@ type App struct {
 	assets   *AssetPackManager
 	panel    *PanelManager
 	staticFS http.Handler
-	// staticText 预压缩文本类内嵌资源（index.html/style.css/app.js），staticETag 记录内嵌图片的内容哈希。
+	// staticText 预压缩文本类内嵌资源（index.html/style.css/js/*.js），staticETag 记录内嵌图片的内容哈希。
 	staticText map[string]*staticTextAsset
 	staticETag map[string]string
 	stateSeq   atomic.Uint64
@@ -245,7 +245,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 文本类内嵌资源：预压缩 + 内容哈希 ETag + 长缓存，避免每次进页面重下 264KB app.js。
+	// 文本类内嵌资源：预压缩 + 内容哈希 ETag + 长缓存，避免每次进页面重下脚本。
 	if asset, ok := a.staticText[path]; ok && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		serveStaticTextAsset(w, r, asset)
 		return
@@ -253,7 +253,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.staticFS.ServeHTTP(w, r)
 }
 
-// staticTextAsset is a pre-compressed embedded text asset (index.html / style.css / app.js).
+// staticTextAsset is a pre-compressed embedded text asset (index.html / style.css / js/*.js).
 type staticTextAsset struct {
 	contentType  string
 	cacheControl string
@@ -274,18 +274,35 @@ func (a *App) initStaticAssets(subFS fs.FS) error {
 	}{
 		{"index.html", "text/html; charset=utf-8", "no-cache"},
 		{"style.css", "text/css; charset=utf-8", "public, max-age=31536000, immutable"},
-		{"app.js", "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"},
+	}
+	// 新前端把脚本拆成多个模块（web/js/*.js），全部按文本资源处理：预压缩 + 内容哈希 ETag + 长缓存。
+	if entries, err := fs.ReadDir(subFS, "js"); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
+				continue
+			}
+			textAssets = append(textAssets, struct {
+				path         string
+				contentType  string
+				cacheControl string
+			}{"js/" + e.Name(), "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"})
+		}
 	}
 	for _, ta := range textAssets {
 		raw, err := fs.ReadFile(subFS, ta.path)
 		if err != nil {
 			return fmt.Errorf("读取内嵌资源 %s 失败: %w", ta.path, err)
 		}
-		// app.js / style.css 用一年期 immutable，但它们的 URL 不带哈希：
+		// style.css / js 模块用一年期 immutable，但它们的 URL 不带哈希：
 		// 升级后必须换 URL 才不会被旧缓存锁住，所以在 index.html 里给这两处引用带上版本号。
 		if ta.path == "index.html" && version.Current != "" {
 			raw = bytes.ReplaceAll(raw, []byte(`href="style.css"`), []byte(`href="style.css?v=`+version.Current+`"`))
 			raw = bytes.ReplaceAll(raw, []byte(`src="app.js"`), []byte(`src="app.js?v=`+version.Current+`"`))
+			raw = bytes.ReplaceAll(raw, []byte(`src="js/`), []byte(`src="js/`))
+			// 每个脚本引用都追加版本号，保证升级后浏览器拿到新模块
+			for _, name := range []string{"core.js", "frps.js", "frpc.js", "topology.js", "system.js"} {
+				raw = bytes.ReplaceAll(raw, []byte(`src="js/`+name+`"`), []byte(`src="js/`+name+`?v=`+version.Current+`"`))
+			}
 		}
 		var gz bytes.Buffer
 		zw, err := gzip.NewWriterLevel(&gz, gzip.BestSpeed)
