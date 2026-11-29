@@ -174,11 +174,20 @@ func executePlatformSelfUpdate(pkgPath, currentExePath, _ string, _ string, orig
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		if onShutdown != nil {
+			// systemd 托管（Restart=on-failure + RestartForceExitStatus=42）时必须用 42 退出，
+			// 让 unit 主动拉起新二进制；用 0 退出会被当成正常结束，服务永久停住（#35）。
+			if os.Getenv("INVOCATION_ID") != "" {
+				onShutdown(42)
+				return
+			}
 			onShutdown(0)
 		}
 	}()
 	return nil
 }
+
+// cleanupStaleUpdateTempDirs 非 Windows 平台无需清理：Linux 便携版自更新成功后会立即删除临时目录。
+func cleanupStaleUpdateTempDirs() {}
 
 func detectPlatformSystemProxy() string {
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"} {

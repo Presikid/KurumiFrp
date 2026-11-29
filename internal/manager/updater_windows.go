@@ -52,7 +52,27 @@ func executePlatformSelfUpdate(pkgPath, currentExePath, dataDir, listenSpec stri
 		}
 	}
 
-	return winShellExec("open", pkgPath, args, filepath.Dir(pkgPath))
+	pkgDir := filepath.Dir(pkgPath)
+	if err := winShellExec("open", pkgPath, args, pkgDir); err != nil {
+		_ = os.RemoveAll(pkgDir)
+		return err
+	}
+	// 安装器已接管：此刻文件通常仍被占用删不掉，删失败就留给下次启动的
+	// cleanupStaleUpdateTempDirs 兜底（#40），绝不能因此认为升级失败。
+	_ = os.RemoveAll(pkgDir)
+	return nil
+}
+
+// cleanupStaleUpdateTempDirs 清理上一次自更新遗留在 %TEMP%/kurumifrp-update-* 的安装包目录。
+// 安装器运行期间文件被占用，删除会失败；因此进程启动时再补一次（宽容失败，#40）。
+func cleanupStaleUpdateTempDirs() {
+	matches, err := filepath.Glob(filepath.Join(os.TempDir(), "kurumifrp-update-*"))
+	if err != nil {
+		return
+	}
+	for _, dir := range matches {
+		_ = os.RemoveAll(dir)
+	}
 }
 
 func winShellExec(verbStr, fileStr, paramsStr, dirStr string) error {

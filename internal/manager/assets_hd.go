@@ -121,6 +121,7 @@ type AssetPackManager struct {
 
 	downloading   bool
 	cancelPull    context.CancelFunc
+	pullGen       uint64 // 拉取任务代号：Purge / 新一轮 StartPull 会自增，旧任务不得再写回状态
 	progressFiles int
 	progressTotal int
 	progressBytes int64
@@ -361,9 +362,18 @@ func (m *AssetPackManager) CancelPull() HDAssetStatus {
 // Purge removes locally cached HD original files and reverts cleanly to the lightweight embedded WebP assets.
 func (m *AssetPackManager) Purge() (HDAssetStatus, error) {
 	m.mu.Lock()
+	// 作废在途拉取任务：它收尾时不得再把 PreferHD / InstalledAt / 文件条目写回来（#36）
+	m.pullGen++
 	if m.downloading && m.cancelPull != nil {
 		m.cancelPull()
 	}
+	m.downloading = false
+	m.cancelPull = nil
+	m.progressFiles = 0
+	m.progressTotal = 0
+	m.progressBytes = 0
+	m.expectedBytes = 0
+	m.currentAsset = ""
 	packDir := filepath.Join(m.rootDir, sanitizePackID(m.state.PackID))
 	m.state.PreferHD = false
 	m.state.Files = make(map[string]string)
@@ -454,6 +464,8 @@ func (m *AssetPackManager) StartPull(proxyOverride *string, customRef string, pa
 	targetPack := sanitizePackID(nonEmptyStr(packID, m.state.PackID))
 	m.state.PackID = targetPack
 	ctx, cancel := context.WithCancel(context.Background())
+	m.pullGen++
+	gen := m.pullGen
 	m.downloading = true
 	m.cancelPull = cancel
 	m.progressFiles = 0
@@ -464,8 +476,15 @@ func (m *AssetPackManager) StartPull(proxyOverride *string, customRef string, pa
 	m.lastError = ""
 	m.mu.Unlock()
 
-	go m.runPullJob(ctx, proxyStr, strings.TrimSpace(customRef), targetPack)
+	go m.runPullJob(ctx, gen, proxyStr, strings.TrimSpace(customRef), targetPack)
 	return m.Status(), nil
+}
+
+// pullGenerationStale 判断本轮拉取是否已被「清理原画缓存」或更新的拉取任务取代。
+func (m *AssetPackManager) pullGenerationStale(gen uint64) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return gen != m.pullGen
 }
 
 func selectHDTargetMeta(entry AssetManifestEntry) AssetFileMeta {
@@ -475,10 +494,16 @@ func selectHDTargetMeta(entry AssetManifestEntry) AssetFileMeta {
 	return entry.Original
 }
 
-func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, packID string) {
+func (m *AssetPackManager) runPullJob(ctx context.Context, gen uint64, proxyStr, customRef, packID string) {
 	var finalErr error
 	defer func() {
 		m.mu.Lock()
+		if gen != m.pullGen {
+			// 本轮任务已被「清理原画缓存」或更新的拉取取代：一律不写回状态，
+			// 否则会把 HD 已启用/安装时间写回去，而文件其实已经删光了（#36）
+			m.mu.Unlock()
+			return
+		}
 		m.downloading = false
 		m.cancelPull = nil
 		m.currentAsset = ""
@@ -541,6 +566,7 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 	}
 
 	var expectedBytes int64
+	var skippedNoSHA int
 	validEntries := make([]AssetManifestEntry, 0, len(manifest.Assets))
 	for _, entry := range manifest.Assets {
 		if !validAssetKeyRe.MatchString(entry.Key) {
@@ -550,12 +576,22 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 		if strings.TrimSpace(meta.Path) == "" {
 			continue
 		}
+		// 摘要缺失/非法一律剔除：与「官方核心摘要为空即拒绝」同一口径，不再静默跳过校验（#38）
+		if !validSHA256Hex(meta.SHA256) {
+			skippedNoSHA++
+			continue
+		}
 		expectedBytes += meta.SizeBytes
 		validEntries = append(validEntries, entry)
 	}
 	if len(validEntries) == 0 {
-		finalErr = errors.New("manifest.json 中没有可拉取的有效原画条目")
+		finalErr = fmt.Errorf("manifest.json 中没有可拉取的有效原画条目（%d 条缺少合法 SHA-256 摘要）", skippedNoSHA)
 		return
+	}
+	if skippedNoSHA > 0 {
+		m.mu.Lock()
+		m.lastError = fmt.Sprintf("已跳过 %d 个缺少合法 SHA-256 摘要的原画条目，未写入缓存", skippedNoSHA)
+		m.mu.Unlock()
 	}
 
 	dispDir := filepath.Join(m.rootDir, packID, "display")
@@ -565,6 +601,10 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 	}
 
 	m.mu.Lock()
+	if gen != m.pullGen {
+		m.mu.Unlock()
+		return
+	}
 	m.progressTotal = len(validEntries)
 	m.expectedBytes = expectedBytes
 	m.state.SourceRef = resolvedRef
@@ -599,6 +639,9 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 				if ctx.Err() != nil {
 					return
 				}
+				if m.pullGenerationStale(gen) {
+					return
+				}
 				ext := strings.ToLower(path.Ext(jb.meta.Path))
 				if ext == "" {
 					ext = ".jpg"
@@ -613,7 +656,7 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 
 				// Fast-path resume check: skip network download if existing local file already matches SHA-256!
 				if sz, ok := verifyExistingFileSHA256(destPath, wantSHA); ok {
-					m.recordVerifiedAsset(jb.entry, jb.meta, localName, wantSHA, sz)
+					m.recordVerifiedAsset(gen, jb.entry, jb.meta, localName, wantSHA, sz)
 					continue
 				}
 
@@ -623,10 +666,13 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 					errOnce.Do(func() {
 						finalErr = fmt.Errorf("拉取 #%s (%s) 失败: %w", jb.entry.ID, jb.entry.Title, dlErr)
 					})
-					m.CancelPull()
+					// 只在任务仍然有效时取消，避免误伤已经开始的新一轮拉取
+					if !m.pullGenerationStale(gen) {
+						m.CancelPull()
+					}
 					return
 				}
-				m.recordVerifiedAsset(jb.entry, jb.meta, localName, wantSHA, sz)
+				m.recordVerifiedAsset(gen, jb.entry, jb.meta, localName, wantSHA, sz)
 			}
 		}()
 	}
@@ -641,6 +687,11 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 	}
 
 	m.mu.Lock()
+	if gen != m.pullGen {
+		// 任务已被 Purge / 新一轮拉取取代，收尾不写回任何状态（#36）
+		m.mu.Unlock()
+		return
+	}
 	var sumBytes int64
 	for _, fn := range m.state.Files {
 		if st, err := os.Stat(filepath.Join(dispDir, fn)); err == nil {
@@ -650,12 +701,21 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, proxyStr, customRef, 
 	m.state.TotalBytes = sumBytes
 	m.state.PreferHD = true
 	m.state.InstalledAt = time.Now().UTC().Format(time.RFC3339)
-	m.lastError = ""
+	if skippedNoSHA > 0 {
+		m.lastError = fmt.Sprintf("已跳过 %d 个缺少合法 SHA-256 摘要的原画条目，未写入缓存", skippedNoSHA)
+	} else {
+		m.lastError = ""
+	}
 	m.mu.Unlock()
 }
 
-func (m *AssetPackManager) recordVerifiedAsset(entry AssetManifestEntry, meta AssetFileMeta, localName, shaHex string, sizeBytes int64) {
+func (m *AssetPackManager) recordVerifiedAsset(gen uint64, entry AssetManifestEntry, meta AssetFileMeta, localName, shaHex string, sizeBytes int64) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if gen != m.pullGen {
+		// 本轮任务已被取代：不得再往状态里写条目，否则会出现「显示 HD 已启用但文件全没了」（#36）
+		return
+	}
 	if m.state.Files == nil {
 		m.state.Files = make(map[string]string)
 	}
@@ -673,7 +733,16 @@ func (m *AssetPackManager) recordVerifiedAsset(entry AssetManifestEntry, meta As
 	m.progressFiles++
 	m.progressBytes += sizeBytes
 	m.state.TotalBytes = m.progressBytes
-	m.mu.Unlock()
+}
+
+// validSHA256Hex 判断摘要是否为合法的 64 位十六进制 SHA-256。
+func validSHA256Hex(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func fetchRemoteAssetManifest(ctx context.Context, client *http.Client, manifestURL string) (AssetPackManifest, error) {
@@ -707,8 +776,9 @@ func verifyExistingFileSHA256(filePath, wantSHA string) (int64, bool) {
 	if err != nil || st.IsDir() || st.Size() == 0 {
 		return 0, false
 	}
-	if wantSHA == "" {
-		return st.Size(), true
+	// 未校验不能当缓存命中：摘要缺失/非法时一律视为未命中（#38）
+	if !validSHA256Hex(wantSHA) {
+		return 0, false
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
@@ -719,6 +789,10 @@ func verifyExistingFileSHA256(filePath, wantSHA string) (int64, bool) {
 }
 
 func downloadAndVerifyAsset(ctx context.Context, client *http.Client, rawURL, destPath, wantSHA string) (int64, error) {
+	// 任何下载路径都必须能拒绝摘要缺失/不匹配（#38）
+	if !validSHA256Hex(wantSHA) {
+		return 0, errors.New("原画条目缺少合法 SHA-256 摘要，已拒绝下载安装")
+	}
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
 		if ctx.Err() != nil {
@@ -775,12 +849,11 @@ func downloadAssetOnce(ctx context.Context, client *http.Client, rawURL, destPat
 		return 0, errors.New("下载内容为空")
 	}
 
-	if wantSHA != "" {
-		gotSHA := hex.EncodeToString(h.Sum(nil))
-		if !strings.EqualFold(gotSHA, wantSHA) {
-			_ = os.Remove(tmpPath)
-			return 0, fmt.Errorf("SHA-256 校验不一致 (期望 %s，实际 %s)", shortHex(wantSHA, 12), shortHex(gotSHA, 12))
-		}
+	// 走到这里摘要已被 downloadAndVerifyAsset 校验为合法值，必须逐字节比对（#38）
+	gotSHA := hex.EncodeToString(h.Sum(nil))
+	if !strings.EqualFold(gotSHA, wantSHA) {
+		_ = os.Remove(tmpPath)
+		return 0, fmt.Errorf("SHA-256 校验不一致 (期望 %s，实际 %s)", shortHex(wantSHA, 12), shortHex(gotSHA, 12))
 	}
 
 	if err := replaceFileAtomic(tmpPath, destPath, 0o600); err != nil {
