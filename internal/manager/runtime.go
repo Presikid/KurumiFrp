@@ -1641,7 +1641,8 @@ func (rs *RuntimeSupervisor) persistTrafficSamples(serverID string, owner *manag
 	if owner != nil && currentOwner != owner {
 		return
 	}
-	_ = rs.store.Update(func(doc *ConfigDocument) error {
+	// 3 秒一次的采样走轻量路径：不顶掉「最后更新时间」，内容未变时不落盘（避免磨 SD 卡）。
+	_ = rs.store.UpdateTraffic(func(doc *ConfigDocument) error {
 		for i := range doc.Servers {
 			if doc.Servers[i].ID == serverID {
 				if doc.Servers[i].ConnPolicies == nil {
