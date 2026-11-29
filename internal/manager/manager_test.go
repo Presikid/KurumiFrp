@@ -1188,7 +1188,7 @@ func TestV098ConcurrentRebindAndWebUIIntegrity(t *testing.T) {
 		t.Fatalf("serialized final port mismatch: status=%+v vs bound=%d", st, finalBound)
 	}
 
-	for _, requiredFile := range []string{"index.html", "style.css", "app.js"} {
+	for _, requiredFile := range []string{"index.html", "style.css", "js/core.js", "js/frps.js", "js/frpc.js", "js/topology.js", "js/system.js"} {
 		b, rErr := web.Files.ReadFile(requiredFile)
 		if rErr != nil || len(b) < 512 {
 			t.Fatalf("embedded web/%s missing or truncated: err=%v len=%d", requiredFile, rErr, len(b))

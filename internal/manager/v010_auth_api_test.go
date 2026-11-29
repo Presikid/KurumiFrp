@@ -312,25 +312,25 @@ func TestV010StaticAssetCompressionAndETag(t *testing.T) {
 	}
 	defer app.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/js/core.js", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	rec := httptest.NewRecorder()
 	app.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/app.js status = %d", rec.Code)
+		t.Fatalf("/js/core.js status = %d", rec.Code)
 	}
 	if rec.Header().Get("Content-Encoding") != "gzip" {
 		t.Fatalf("expected gzip content encoding, got %q", rec.Header().Get("Content-Encoding"))
 	}
 	if !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("expected immutable cache for app.js, got %q", rec.Header().Get("Cache-Control"))
+		t.Fatalf("expected immutable cache for js module, got %q", rec.Header().Get("Cache-Control"))
 	}
 	etag := rec.Header().Get("ETag")
 	if etag == "" || len(rec.Body.Bytes()) == 0 {
 		t.Fatalf("expected non-empty ETag and body, got etag=%q len=%d", etag, rec.Body.Len())
 	}
 
-	again := httptest.NewRequest(http.MethodGet, "/app.js", nil)
+	again := httptest.NewRequest(http.MethodGet, "/js/core.js", nil)
 	again.Header.Set("Accept-Encoding", "gzip")
 	again.Header.Set("If-None-Match", etag)
 	rec2 := httptest.NewRecorder()
