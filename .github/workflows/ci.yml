@@ -143,7 +143,7 @@ jobs:
       - name: Docker Build Smoke
         # 真实构建一次镜像：验证 #49 的 python3、frp 下载校验、非 root 用户等整条链路。
         timeout-minutes: 8
-        run: docker build --progress=plain -t kurumifrp:ci .
+        run: docker build --progress=plain --build-arg GITHUB_TOKEN="${{ github.token }}" -t kurumifrp:ci .
       - name: Docker Run Smoke
         # 验证入口二进制可执行、以 UID 10001 运行、内置 frp 二进制到位且 data 目录可写。
         run: |

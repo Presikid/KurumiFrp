@@ -12,8 +12,10 @@ COPY web ./web
 # frp_version.txt 固定上游 frp 版本；bundled_frp.py 用 /releases/tags/<tag> 取元数据并强制校验 digest。
 COPY scripts/bundled_frp.py scripts/frp_version.txt ./scripts/
 ARG TARGETARCH=amd64
+# GITHUB_TOKEN 只用于打包阶段查询上游 release（匿名调用会被 GitHub 限流）；未提供时退化为匿名请求。
+ARG GITHUB_TOKEN=""
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/kurumifrp ./cmd/kurumi && \
-    python3 -c "import sys; sys.path.insert(0, 'scripts'); import bundled_frp; bundled_frp.prepare('linux_${TARGETARCH}', '/out/bundled')"
+    GITHUB_TOKEN="${GITHUB_TOKEN}" python3 -c "import sys; sys.path.insert(0, 'scripts'); import bundled_frp; bundled_frp.prepare('linux_${TARGETARCH}', '/out/bundled')"
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
