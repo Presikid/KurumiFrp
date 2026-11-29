@@ -247,6 +247,23 @@
       .replace(/'/g, "&#39;");
   }
 
+  // 「当前项」类名后缀：等价于 clsIf(cur === target, "is-active")，但调用参数里没有比较式，
+  // 模板属性中只出现 ${activeIf(...)}，不再嵌套引号。
+  function activeIf(cur, target) {
+    return cur === target ? " is-active" : "";
+  }
+
+  // 二选一按钮外观（当前项 / 非当前项）：同样让 class 属性里只出现 ${pickCls(...)}。
+  function pickCls(cur, target, onCls, offCls) {
+    return " " + (cur === target ? onCls : offCls);
+  }
+
+  // 条件类名后缀：把三目运算从 class 属性里搬到 JS，属性内只留 ${clsIf(...)}。
+  // 好处：① 模板里不再出现「引号套引号」；② 静态类名仍以字面量留在属性里，便于 grep/对账脚本扫描。
+  function clsIf(cond, onCls, offCls) {
+    return " " + (cond ? onCls : offCls || "");
+  }
+
   // 后端返回的任何标量都当成不可信文本：先 String() 再 esc()（#41）
   function escText(v) {
     return esc(v == null ? "" : String(v));
@@ -499,7 +516,7 @@
               if (STATE.hdAssets.lastError) {
                 toast(STATE.hdAssets.lastError, true);
               } else if (STATE.hdAssets.installed) {
-                toast("GitHub 原画质素材包拉取并校验完成，已自动启用高清原图！");
+                toast("GitHub 原画质素材包已拉取并校验完成，已自动启用高清原图");
               }
               await refreshState(true);
             }
@@ -707,6 +724,7 @@
   function askConfirm(title, desc, confirmText, confirmKind) {
     return new Promise((resolve) => {
       modalResolve = resolve;
+      const confirmActCls = confirmKind === "danger" ? " yc-btn-danger" : " yc-btn-primary";
       openModal(
         `<div class="yc-modal-head">
            <h3 class="yc-modal-title">${esc(title)}</h3>
@@ -715,7 +733,7 @@
          <p class="kfrp-confirm-desc">${esc(desc)}</p>
          <div class="yc-modal-foot">
            <button type="button" class="yc-btn yc-btn-outline" data-modal-close>取消</button>
-           <button type="button" id="modalConfirmActBtn" class="yc-btn ${confirmKind === "danger" ? "yc-btn-danger" : "yc-btn-primary"}">${esc(
+           <button type="button" id="modalConfirmActBtn" class="yc-btn${confirmActCls}">${esc(
              confirmText || "确认执行"
            )}</button>
          </div>`,
@@ -1587,8 +1605,9 @@
   function initHomeStageDOM() {
     const container = $("homeSlidesContainer");
     if (!container || container.children.length > 0) return;
+    const isCurrentSlide = (i) => i === STATE.slideIdx;
     container.innerHTML = HERO_SLIDES.map(
-      (s, i) => `<div class="yc-home-slide${i === STATE.slideIdx ? " is-active" : ""}" data-slide-idx="${i}" style="background-image:url('${assetUrl(s.src)}');"></div>`
+      (s, i) => `<div class="yc-home-slide${clsIf(isCurrentSlide(i), " is-active")}" data-slide-idx="${i}" style="background-image:url('${assetUrl(s.src)}');"></div>`
     ).join("");
     renderHomeFilmstrip();
     syncHomeSlideIndicators();
@@ -1612,10 +1631,11 @@
   function renderHomeFilmstrip() {
     const strip = $("homeFilmstrip");
     if (!strip) return;
+    const isCurrentSlide = (i) => i === STATE.slideIdx;
     strip.innerHTML = HERO_SLIDES.map(
       (s, i) => `
-      <button type="button" class="yc-film-item${i === STATE.slideIdx ? " is-active" : ""}" data-pick-slide="${i}">
-        <img src="${assetUrl(s.src)}" alt="${esc(s.title)}" />
+      <button type="button" class="yc-film-item${clsIf(isCurrentSlide(i), " is-active")}" data-pick-slide="${i}">
+        <img src="${assetUrl(s.src)}" alt="${esc(s.title)}" loading="lazy" decoding="async" />
         <span>${pad2(i + 1)} · ${esc(s.title)}</span>
       </button>`
     ).join("");
@@ -1739,16 +1759,30 @@
     document.body.classList.add("kfrp-nav-open");
     if (scrim) scrim.hidden = false;
     if (toggle) toggle.setAttribute("aria-expanded", "true");
+    // 焦点进入抽屉：键盘用户不用先 Tab 穿过整条顶栏才能到导航
+    const first = document.querySelector("#kfrpTopNav .yc-nav-item");
+    if (first) {
+      try {
+        first.focus({ preventScroll: true });
+      } catch (_e) {}
+    }
   }
 
   function closeNavDrawer() {
     const topbar = document.querySelector(".yc-topbar");
     const scrim = $("kfrpNavScrim");
     const toggle = $("kfrpNavToggle");
+    const wasOpen = Boolean(topbar && topbar.classList.contains("is-nav-open"));
     if (topbar) topbar.classList.remove("is-nav-open");
     document.body.classList.remove("kfrp-nav-open");
     if (scrim) scrim.hidden = true;
     if (toggle) toggle.setAttribute("aria-expanded", "false");
+    // 抽屉确实开着、汉堡按钮可见时才把焦点还回去（登录页/桌面端不做无谓抢焦点）
+    if (wasOpen && toggle && toggle.offsetParent !== null) {
+      try {
+        toggle.focus({ preventScroll: true });
+      } catch (_e) {}
+    }
   }
 
   function isNavDrawerOpen() {
@@ -1779,11 +1813,11 @@
         const isSel = STATE.frpsMode === "local" && STATE.selectedServerId === srv.id;
         const cover = coverForIndex(srv.coverAsset, idx);
         dirHTML += `
-          <button type="button" class="yc-dir-item${isSel ? " is-active" : ""}" data-select-srv="${esc(srv.id)}"${isSel ? ' aria-current="true"' : ""}>
+          <button type="button" class="yc-dir-item${clsIf(isSel, " is-active")}" data-select-srv="${esc(srv.id)}"${isSel ? ' aria-current="true"' : ""}>
             <img src="${cover}" alt="" class="yc-dir-thumb" loading="lazy" decoding="async" />
             <div class="yc-dir-meta">
               <div class="yc-dir-title">
-                <span class="yc-dot ${rt.running ? "yc-dot-ok" : ""}"></span>
+                <span class="yc-dot ${clsIf(rt.running, "yc-dot-ok")}"></span>
                 <span>${pad2(idx + 1)} · ${esc(srv.name)}</span>
               </div>
               <div class="yc-dir-sub">${esc(srv.bindAddr || "0.0.0.0")}:${esc(srv.bindPort || 7000)} · ${rt.running ? "运行中" : "已停止"}</div>
@@ -1799,11 +1833,11 @@
             STATE.remoteTarget.serverId === srv.id &&
             STATE.remoteTarget.clientId === rc.clientId;
           dirHTML += `
-            <button type="button" class="yc-dir-item yc-dir-item-nested${isRemSel ? " is-active" : ""}" data-select-remote="${esc(srv.id)}::${esc(rc.clientId)}"${isRemSel ? ' aria-current="true"' : ""}>
+            <button type="button" class="yc-dir-item yc-dir-item-nested${clsIf(isRemSel, " is-active")}" data-select-remote="${esc(srv.id)}::${esc(rc.clientId)}"${isRemSel ? ' aria-current="true"' : ""}>
               <img src="${assetUrl("assets/k_47.webp")}" alt="" class="yc-dir-thumb kfrp-dir-thumb-sm" loading="lazy" decoding="async" />
               <div class="yc-dir-meta">
                 <div class="yc-dir-title kfrp-dir-title-sm">
-                  <span class="yc-dot ${rc.online ? "yc-dot-ok" : "yc-dot-err"}"></span>
+                  <span class="yc-dot ${clsIf(rc.online, "yc-dot-ok", "yc-dot-err")}"></span>
                   <span>↳ ${esc(rc.clientName)}</span>
                 </div>
                 <div class="yc-dir-sub">通过连接远控 · ${rc.frpUser ? "user:" + esc(rc.frpUser) : "直连"}</div>
@@ -1882,14 +1916,14 @@
     let html = `
       <div class="yc-profile-hero-card">
         <div class="yc-framed-portrait">
-          <img src="${coverSrc}" alt="${esc(srv.name)}" />
+          <img src="${coverSrc}" alt="${esc(srv.name)}" decoding="async" />
           <span class="yc-portrait-num">${pad2(srvIdx + 1)}</span>
         </div>
         <div>
           <div class="yc-profile-head-row">
             <div class="yc-profile-title-wrap">
               <h3 class="yc-profile-title">${esc(srv.name)}</h3>
-              <span class="yc-tag ${rt.running ? "yc-tag-ok" : rt.state === "error" ? "yc-tag-danger" : ""}">${rt.running ? "运行中 · PID " + escText(rt.pid || "-") : rt.state === "error" ? "异常退出" : "已停止"}</span>
+              <span class="yc-tag${clsIf(rt.running, " yc-tag-ok", rt.state === "error" ? " yc-tag-danger" : "")}">${rt.running ? "运行中 · PID " + escText(rt.pid || "-") : rt.state === "error" ? "异常退出" : "已停止"}</span>
               ${srv.autoStart ? `<span class="yc-tag yc-tag-pink">随软件自启</span>` : ""}
               ${STATE.serverDraftDirty ? `<span class="yc-tag yc-tag-warn">有未保存修改</span>` : ""}
             </div>
@@ -1920,16 +1954,16 @@
       </div>
 
       <div class="yc-subtabs">
-        <button type="button" class="yc-subtab${STATE.frpsSubTab === "studio" ? " is-active" : ""}" data-srv-tab="studio">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "studio")}" data-srv-tab="studio">
           全量参数配置 ⇄ 实时双向 TOML
         </button>
-        <button type="button" class="yc-subtab${STATE.frpsSubTab === "remotes" ? " is-active" : ""}" data-srv-tab="remotes">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "remotes")}" data-srv-tab="remotes">
           已接入客户端远控 (${(rt.remoteClients || []).length})
         </button>
-        <button type="button" class="yc-subtab${STATE.frpsSubTab === "conns" ? " is-active" : ""}" data-srv-tab="conns">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "conns")}" data-srv-tab="conns">
           连接管控看板 · 限流/限速/限时/开关 (${(rt.connections || []).length})
         </button>
-        <button type="button" class="yc-subtab${STATE.frpsSubTab === "logs" ? " is-active" : ""}" data-srv-tab="logs">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "logs")}" data-srv-tab="logs">
           实时运行日志
         </button>
       </div>
@@ -2040,7 +2074,7 @@
   function renderAccordion(accKey, openMap, stepCode, title, innerHTML) {
     const open = Boolean(openMap[accKey]);
     return `
-      <div class="yc-accordion${open ? " is-open" : ""}" data-acc-key="${accKey}">
+      <div class="yc-accordion${clsIf(open, " is-open")}" data-acc-key="${accKey}">
         <button type="button" class="yc-acc-header" data-acc-toggle="${accKey}">
           <span class="yc-acc-title-group">
             <span class="yc-acc-step">${esc(stepCode)}</span>
@@ -2362,7 +2396,7 @@
                    : plugins
                        .map(
                          (hp, idx) => `
-                   <div style="padding:10px;border:1px solid var(--yc-border);border-radius:8px;background:#faf9fd;">
+                   <div class="kfrp-subcard">
                      <div class="yc-grid-3">
                        <input type="text" placeholder="插件名称" data-hp-idx="${idx}" data-hp-k="name" value="${esc(hp.name || "")}" />
                        <input type="text" placeholder="127.0.0.1:9001" data-hp-idx="${idx}" data-hp-k="addr" value="${esc(hp.addr || "")}" />
@@ -2410,7 +2444,7 @@
             <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="srvTomlSaveBtn">保存并应用 TOML</button>
           </div>
         </div>
-        <textarea id="srvTomlTextarea" class="yc-toml-editor" spellcheck="false">${esc(liveToml)}</textarea>
+        <textarea id="srvTomlTextarea" class="yc-toml-editor" spellcheck="false" aria-label="frps.toml 实时双向编辑器">${esc(liveToml)}</textarea>
         <div class="yc-toml-foot">
           <span>修改左侧任一控件会自动实时更新此文件；也可直接编辑代码并一键反向同步至 UI。</span>
         </div>
@@ -2635,7 +2669,7 @@
               <div>
                 <h4 class="yc-work-title">
                   <span>${esc(rc.clientName)}</span>
-                  <span class="yc-tag ${rc.online ? "yc-tag-ok" : "yc-tag-danger"}">${rc.online ? "已连接 · 可远控" : "离线"}</span>
+                  <span class="yc-tag ${clsIf(rc.online, "yc-tag-ok", "yc-tag-danger")}">${rc.online ? "已连接 · 可远控" : "离线"}</span>
                 </h4>
                 <div class="yc-work-route">
                   主机: ${esc(rc.hostname || "-")} (${esc(rc.os || "-")}/${esc(rc.arch || "-")}) · 来源: ${esc(rc.remoteAddr || "NAT")}
@@ -2714,6 +2748,7 @@
       <div class="yc-card">
         <div class="yc-table-wrap">
           <table class="yc-table" id="kfrpConnsTable">
+            <caption class="kfrp-sr-only">当前服务端的连接管控清单，包含每条代理的流量、速率与限流策略</caption>
             <thead>
               <tr>
                 <th scope="col">代理名称</th>
@@ -2737,19 +2772,19 @@
                   if (c.expiresAt) polParts.push("限时 " + String(c.expiresAt).slice(0, 16).replace("T", " "));
                   return `
                     <tr data-conn-row="${esc(c.proxyName)}">
-                      <td><strong>${esc(c.proxyName)}</strong>${c.note ? `<div class="kfrp-row-sub">${esc(c.note)}</div>` : ""}</td>
-                      <td><code>${esc(c.proxyType || "-")}</code></td>
-                      <td>
-                        <span class="yc-tag ${isOk ? "yc-tag-ok" : isBlocked ? "yc-tag-danger" : ""}">${esc(c.status)}</span>
+                      <td data-label="代理名称"><strong>${esc(c.proxyName)}</strong>${c.note ? `<div class="kfrp-row-sub">${esc(c.note)}</div>` : ""}</td>
+                      <td data-label="协议"><code>${esc(c.proxyType || "-")}</code></td>
+                      <td data-label="状态">
+                        <span class="yc-tag${clsIf(isOk, " yc-tag-ok", isBlocked ? " yc-tag-danger" : "")}">${esc(c.status)}</span>
                         ${c.blockReason ? `<div class="kfrp-row-sub kfrp-row-sub-err">${esc(c.blockReason)}</div>` : ""}
                       </td>
-                      <td data-conn-k="cur">${esc(c.curConns || 0)}</td>
-                      <td data-conn-k="total" class="kfrp-mono-cell">↓ ${esc(formatBytes(c.totalInBytes))} / ↑ ${esc(formatBytes(c.totalOutBytes))}</td>
-                      <td data-conn-k="speed" class="kfrp-mono-cell">${esc(formatBytes((c.speedInBps || 0) + (c.speedOutBps || 0)))}/s</td>
-                      <td>${polParts.length ? polParts.map((p) => `<span class="yc-tag yc-tag-pink">${esc(p)}</span>`).join(" ") : `<span class="kfrp-muted-text">无限制</span>`}</td>
-                      <td>
+                      <td data-label="当前连接" data-conn-k="cur">${esc(c.curConns || 0)}</td>
+                      <td data-label="累计入 / 出站" data-conn-k="total" class="kfrp-mono-cell">↓ ${esc(formatBytes(c.totalInBytes))} / ↑ ${esc(formatBytes(c.totalOutBytes))}</td>
+                      <td data-label="实时速率" data-conn-k="speed" class="kfrp-mono-cell">${esc(formatBytes((c.speedInBps || 0) + (c.speedOutBps || 0)))}/s</td>
+                      <td data-label="管控策略">${polParts.length ? polParts.map((p) => `<span class="yc-tag yc-tag-pink">${esc(p)}</span>`).join(" ") : `<span class="kfrp-muted-text">无限制</span>`}</td>
+                      <td data-label="开关与操作">
                         <div class="kfrp-row-actions">
-                          <button type="button" class="yc-btn ${c.enabled ? "yc-btn-outline" : "yc-btn-primary"} yc-btn-sm" data-conn-toggle="${esc(c.proxyName)}">
+                          <button type="button" class="yc-btn ${clsIf(c.enabled, "yc-btn-outline", "yc-btn-primary")} yc-btn-sm" data-conn-toggle="${esc(c.proxyName)}">
                             ${c.enabled ? "阻断" : "放行"}
                           </button>
                           <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" data-conn-edit="${esc(c.proxyName)}">策略</button>
@@ -2781,7 +2816,7 @@
                 note: item.note || ""
               }
             });
-            toast((!item.enabled ? "已放行连接: " : "已阻断连接: ") + item.proxyName);
+            toast((!item.enabled ? "已放行连接：" : "已阻断连接：") + item.proxyName);
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -2899,7 +2934,7 @@
       renderFrpsWorkspace();
     } catch (err) {
       if (reqSeq !== STATE.remoteReqSeq) return;
-      toast("拉取远端客户端配置失败: " + err.message, true);
+      toast("拉取远端客户端配置失败：" + err.message, true);
       STATE.frpsMode = "local";
       renderFrpsWorkspace();
     }
@@ -2933,13 +2968,13 @@
       </div>
 
       <div class="yc-subtabs">
-        <button type="button" class="yc-subtab${STATE.remoteSubTab === "tunnels" ? " is-active" : ""}" data-rc-tab="tunnels">
+        <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "tunnels")}" data-rc-tab="tunnels">
           远端隧道与访问端管理 (${(cli.tunnels || []).length})
         </button>
-        <button type="button" class="yc-subtab${STATE.remoteSubTab === "studio" ? " is-active" : ""}" data-rc-tab="studio">
+        <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "studio")}" data-rc-tab="studio">
           远端全局参数 ⇄ 实时双向 frpc.toml
         </button>
-        <button type="button" class="yc-subtab${STATE.remoteSubTab === "logs" ? " is-active" : ""}" data-rc-tab="logs">
+        <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "logs")}" data-rc-tab="logs">
           远端实例运行日志
         </button>
       </div>
@@ -2999,7 +3034,7 @@
           STATE.cliTomlDirty = false;
           STATE.cliTomlRaw = "";
         }
-        toast("已通过连接远控下发并热重载远端客户端配置！");
+        toast("已通过连接远控下发并热重载远端客户端配置");
         await refreshState(true);
       },
       onSaveClientTOML: async (rawToml) => {
@@ -3019,7 +3054,7 @@
           STATE.cliTomlDirty = false;
           STATE.cliTomlRaw = "";
         }
-        toast("已向远端客户端下发 frpc.toml 并完成热重载！");
+        toast("已向远端客户端下发 frpc.toml 并完成热重载");
         await refreshState(true);
       }
     };
@@ -3066,11 +3101,11 @@
                     const rt = STATE.runtime[cli.id] || {};
                     const isSel = cli.id === STATE.selectedClientId;
                     return `
-                      <button type="button" class="yc-dir-item${isSel ? " is-active" : ""}" data-select-cli="${esc(cli.id)}"${isSel ? ' aria-current="true"' : ""}>
+                      <button type="button" class="yc-dir-item${clsIf(isSel, " is-active")}" data-select-cli="${esc(cli.id)}"${isSel ? ' aria-current="true"' : ""}>
                         <img src="${coverForIndex(cli.coverAsset, idx + 3)}" alt="" class="yc-dir-thumb" loading="lazy" decoding="async" />
                         <div class="yc-dir-meta">
                           <div class="yc-dir-title">
-                            <span class="yc-dot ${rt.running ? "yc-dot-ok" : ""}"></span>
+                            <span class="yc-dot ${clsIf(rt.running, "yc-dot-ok")}"></span>
                             <span>${pad2(idx + 1)} · ${esc(cli.name)}</span>
                           </div>
                           <div class="yc-dir-sub">→ ${esc(cli.serverAddr)}:${esc(cli.serverPort)} · ${esc((cli.tunnels || []).length)} 条规则</div>
@@ -3139,7 +3174,7 @@
           <div class="yc-profile-head-row">
             <div class="yc-profile-title-wrap">
               <h3 class="yc-profile-title">${esc(cli.name)}</h3>
-              <span class="yc-tag ${rt.running ? "yc-tag-ok" : rt.state === "error" ? "yc-tag-danger" : ""}">${
+              <span class="yc-tag${clsIf(rt.running, " yc-tag-ok", rt.state === "error" ? " yc-tag-danger" : "")}">${
                 rt.running
                   ? "进程运行中 · PID " +
                     escText(rt.pid || "-") +
@@ -3178,13 +3213,13 @@
       </div>
 
       <div class="yc-subtabs">
-        <button type="button" class="yc-subtab${STATE.frpcSubTab === "tunnels" ? " is-active" : ""}" data-cli-tab="tunnels">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpcSubTab, "tunnels")}" data-cli-tab="tunnels">
           隧道与访问端管理 · 全 8 类协议 &amp; 插件 (${(cli.tunnels || []).length})
         </button>
-        <button type="button" class="yc-subtab${STATE.frpcSubTab === "studio" ? " is-active" : ""}" data-cli-tab="studio">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpcSubTab, "studio")}" data-cli-tab="studio">
           客户端全局参数 ⇄ 实时双向 frpc.toml
         </button>
-        <button type="button" class="yc-subtab${STATE.frpcSubTab === "logs" ? " is-active" : ""}" data-cli-tab="logs">
+        <button type="button" class="yc-subtab${activeIf(STATE.frpcSubTab, "logs")}" data-cli-tab="logs">
           实时运行日志
         </button>
       </div>
@@ -3277,7 +3312,7 @@
         const out = await apiFetch("/api/clients/save-toml", { method: "POST", body: { id: cli.id, toml: rawToml } });
         STATE.clientDraft = deepClone(out.client);
         STATE.clientDraftDirty = false;
-        toast("已保存并热重载 frpc.toml！");
+        toast("已保存并热重载 frpc.toml");
         await refreshState(true);
       }
     };
@@ -3343,6 +3378,9 @@
       if (dot >= 0) liveMap[s.name.slice(dot + 1)] = s;
     });
 
+    // 筛选按钮类名在 JS 里算好：模板里只留 ${filterBtnCls(k)}，不嵌三目与引号
+    const filterBtnCls = (k) => " yc-btn" + (STATE.tunnelFilter === k ? " yc-btn-indigo" : " yc-btn-outline");
+
     const filtered = allTunnels.filter((t) => {
       const mode = t.mode || "proxy";
       const tp = (t.type || "tcp").toLowerCase();
@@ -3366,7 +3404,7 @@
             ]
               .map(
                 ([k, lbl]) => `
-              <button type="button" class="yc-btn ${STATE.tunnelFilter === k ? "yc-btn-indigo" : "yc-btn-outline"} yc-btn-sm" data-tun-filter="${k}" aria-pressed="${STATE.tunnelFilter === k ? "true" : "false"}">
+              <button type="button" class="${filterBtnCls(k)} yc-btn-sm" data-tun-filter="${k}" aria-pressed="${STATE.tunnelFilter === k ? "true" : "false"}">
                 ${esc(lbl)}
               </button>`
               )
@@ -3415,6 +3453,7 @@
                      routeDesc = `${localIp}:${escText(t.localPort || "-")} → 服务端端口 :${escText(t.remotePort || "随机")}`;
                    }
                    const liveStatus = !t.enabled ? "已停用" : live ? escText(live.status || "就绪") : "就绪";
+                   const liveTagCls = !t.enabled ? "" : live && live.status === "running" ? " yc-tag-ok" : " yc-tag-pink";
 
                    return `
                      <div class="yc-work-card">
@@ -3426,7 +3465,7 @@
                          <div>
                            <h4 class="yc-work-title">
                              <span>${esc(t.name)}</span>
-                             <span class="yc-tag ${!t.enabled ? "" : live && live.status === "running" ? "yc-tag-ok" : "yc-tag-pink"}">
+                             <span class="yc-tag${liveTagCls}">
                                ${liveStatus}
                              </span>
                            </h4>
@@ -3634,8 +3673,8 @@
         ${
           isVis
             ? `<!-- Visitor Configuration -->
-               <div class="yc-card" style="padding:16px;background:#faf9fe;margin-bottom:14px;">
-                 <strong style="display:block;margin-bottom:10px;font-size:13.5px;">访问端连接目标与 P2P 高级打洞参数</strong>
+               <div class="yc-card kfrp-subcard">
+                 <strong class="kfrp-subcard-title">访问端连接目标与 P2P 高级打洞参数</strong>
                  <div class="yc-grid-3">
                    <label class="yc-field">
                      <span class="yc-field-label">对端隧道名 <span class="yc-field-hint">serverName</span></span>
@@ -3697,8 +3736,8 @@
                  </div>
                </div>`
             : `<!-- Proxy Configuration -->
-               <div class="yc-card" style="padding:16px;background:#faf9fe;margin-bottom:14px;">
-                 <strong style="display:block;margin-bottom:10px;font-size:13.5px;">1. 本地目标、服务端映射与内置客户端插件 ([proxies.plugin])</strong>
+               <div class="yc-card kfrp-subcard">
+                 <strong class="kfrp-subcard-title">1. 本地目标、服务端映射与内置客户端插件 ([proxies.plugin])</strong>
                  <div class="yc-grid-3">
                    <label class="yc-field">
                      <span class="yc-field-label">内置客户端插件 <span class="yc-field-hint">全部 10 种</span></span>
@@ -3824,8 +3863,8 @@
                  </div>
                </div>
 
-               <div class="yc-card" style="padding:16px;background:#ffffff;margin-bottom:14px;">
-                 <strong style="display:block;margin-bottom:10px;font-size:13.5px;">2. 带宽限速、Proxy Protocol、负载均衡与健康检查</strong>
+               <div class="yc-card kfrp-subcard">
+                 <strong class="kfrp-subcard-title">2. 带宽限速、Proxy Protocol、负载均衡与健康检查</strong>
                  <div class="yc-grid-3">
                    <label class="yc-field">
                      <span class="yc-field-label">隧道限速 <span class="yc-field-hint">如 512KB 或 5MB</span></span>
@@ -4304,7 +4343,7 @@
             </button>
           </div>
         </div>
-        <textarea id="cliTomlTextarea" class="yc-toml-editor" spellcheck="false">${esc(liveToml)}</textarea>
+        <textarea id="cliTomlTextarea" class="yc-toml-editor" spellcheck="false" aria-label="frpc.toml 实时双向编辑器">${esc(liveToml)}</textarea>
         <div class="yc-toml-foot">
           <span>包含全局配置及全部已启用 [[proxies]] / [[visitors]]，支持直接手改代码后一键反向解析或保存。</span>
         </div>
@@ -4450,15 +4489,15 @@
       <div class="yc-side-box">
         <div class="yc-side-heading"><span>拓扑与 P2P 导航</span></div>
         <div class="yc-dir-list">
-          <button type="button" class="yc-dir-item${STATE.topologyTab === "mesh" ? " is-active" : ""}" data-topo-tab="mesh">
-            <img src="assets/k_58.webp" alt="" class="yc-dir-thumb" style="object-fit:contain;background:#fff;" />
+          <button type="button" class="yc-dir-item${activeIf(STATE.topologyTab, "mesh")}" data-topo-tab="mesh">
+            <img src="assets/k_58.webp" alt="" class="yc-dir-thumb kfrp-dir-thumb-contain" />
             <div class="yc-dir-meta">
               <div class="yc-dir-title">01 · 实时连接远控拓扑</div>
               <div class="yc-dir-sub">Server → Client 实例连接图</div>
             </div>
           </button>
-          <button type="button" class="yc-dir-item${STATE.topologyTab === "p2pWizard" ? " is-active" : ""}" data-topo-tab="p2pWizard">
-            <img src="assets/k_41.webp" alt="" class="yc-dir-thumb" />
+          <button type="button" class="yc-dir-item${activeIf(STATE.topologyTab, "p2pWizard")}" data-topo-tab="p2pWizard">
+            <img src="assets/k_41.webp" alt="" class="yc-dir-thumb" loading="lazy" decoding="async" />
             <div class="yc-dir-meta">
               <div class="yc-dir-title">02 · XTCP P2P 协同向导</div>
               <div class="yc-dir-sub">跨无公网客户端一键打洞</div>
@@ -4501,13 +4540,15 @@
       const remotes = rt.remoteClients || [];
       html += `
         <div class="yc-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+          <div class="kfrp-pane-head">
             <div>
               <span class="yc-tag yc-tag-pink">FRPS 中心节点 ${pad2(idx + 1)}</span>
-              <h3 style="margin:6px 0 2px;font-family:var(--yc-serif);font-size:20px;">${esc(srv.name)} (${esc(srv.bindAddr)}:${esc(srv.bindPort)})</h3>
-              <span style="font-size:12.5px;color:var(--yc-muted);">该服务端可通过已建立的实例连接控制下方所有连入的客户端实例</span>
+              <h3 class="kfrp-pane-title" style="margin-top:6px">${esc(srv.name)} (${esc(srv.bindAddr)}:${esc(srv.bindPort)})</h3>
+              <span class="kfrp-pane-sub">该服务端可通过已建立的实例连接控制下方所有连入的客户端实例</span>
             </div>
-            <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="jumpP2PFromSrv_${idx}">发起跨客户端 P2P 配对 →</button>
+            <div class="kfrp-pane-actions">
+              <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="jumpP2PFromSrv_${idx}">发起跨客户端 P2P 配对 →</button>
+            </div>
           </div>
           ${
             remotes.length === 0
@@ -4527,7 +4568,7 @@
                          <div>
                            <h4 class="yc-work-title">
                              <span>${esc(rc.clientName)}</span>
-                             <span class="yc-tag ${rc.online ? "yc-tag-ok" : ""}">${rc.online ? "连接在线" : "离线"}</span>
+                             <span class="yc-tag ${clsIf(rc.online, "yc-tag-ok")}">${rc.online ? "连接在线" : "离线"}</span>
                            </h4>
                            <div class="yc-work-route">${esc(srv.name)} ═══(受控连接)═══▶ ${esc(rc.clientName)}</div>
                            <div class="yc-tag-row">
@@ -4566,7 +4607,7 @@
                       <div>
                         <h4 class="yc-work-title">
                           <span>${esc(c.name)}</span>
-                          <span class="yc-tag ${rt.running ? "yc-tag-ok" : ""}">${rt.running ? "已上联" : "未启动"}</span>
+                          <span class="yc-tag ${clsIf(rt.running, "yc-tag-ok")}">${rt.running ? "已上联" : "未启动"}</span>
                         </h4>
                         <div class="yc-work-route">本机实例 ──▶ 上游服务端 ${esc(c.serverAddr)}:${esc(c.serverPort)}</div>
                         <div class="yc-tag-row">
@@ -4836,7 +4877,7 @@
             }
           });
           STATE.lastP2PResult = res;
-          toast("P2P 协同编排已完成！");
+          toast("P2P 协同编排已完成");
           markViewSig("topology");
           await refreshState(true);
         } catch (err) {
@@ -4859,6 +4900,8 @@
     const main = $("systemMainPane");
     if (!sb || !main) return;
 
+    const sysTabCls = (k) => activeIf(STATE.systemTab, k);
+
     sb.innerHTML = `
       <div class="yc-side-box">
         <div class="yc-side-heading"><span>应用与画廊目录</span></div>
@@ -4871,7 +4914,7 @@
           ]
             .map(
               ([k, img, t, s]) => `
-            <button type="button" class="yc-dir-item${STATE.systemTab === k ? " is-active" : ""}" data-sys-tab="${k}"${STATE.systemTab === k ? ' aria-current="true"' : ""}>
+            <button type="button" class="yc-dir-item${sysTabCls(k)}" data-sys-tab="${k}"${STATE.systemTab === k ? ' aria-current="true"' : ""}>
               <img src="${assetUrl("assets/" + img)}" alt="" class="yc-dir-thumb" loading="lazy" decoding="async" />
               <div class="yc-dir-meta">
                 <div class="yc-dir-title">${esc(t)}</div>
@@ -4928,6 +4971,7 @@
               })
             : `<div class="yc-table-wrap">
           <table class="yc-table">
+            <caption class="kfrp-sr-only">data/configs 下的工作区配置方案列表</caption>
             <thead>
               <tr><th scope="col">方案名称</th><th scope="col">文件名</th><th scope="col">FRPS / FRPC 数量</th><th scope="col">最近更新</th><th scope="col">操作</th></tr>
             </thead>
@@ -4936,11 +4980,11 @@
                 .map(
                   (f) => `
                 <tr>
-                  <td><strong>${esc(f.displayName)}</strong> ${f.active ? `<span class="yc-tag yc-tag-ok">当前启用</span>` : ""}</td>
-                  <td><code>${esc(f.fileName)}</code></td>
-                  <td>${esc(f.serverCount || 0)} 服务端 / ${esc(f.clientCount || 0)} 客户端</td>
-                  <td class="kfrp-mono-cell">${esc((f.updated || "").slice(0, 19).replace("T", " "))}</td>
-                  <td>
+                  <td data-label="方案名称"><strong>${esc(f.displayName)}</strong> ${f.active ? `<span class="yc-tag yc-tag-ok">当前启用</span>` : ""}</td>
+                  <td data-label="文件名"><code>${esc(f.fileName)}</code></td>
+                  <td data-label="实例数量">${esc(f.serverCount || 0)} 服务端 / ${esc(f.clientCount || 0)} 客户端</td>
+                  <td data-label="最近更新" class="kfrp-mono-cell">${esc((f.updated || "").slice(0, 19).replace("T", " "))}</td>
+                  <td data-label="操作">
                     ${
                       f.active
                         ? `<span class="kfrp-muted-text">使用中</span>`
@@ -5134,42 +5178,42 @@
     const pct = hd.downloading && hd.progressTotal > 0 ? Math.min(100, Math.round((hd.progressFiles / hd.progressTotal) * 100)) : 0;
     return `
       <div class="yc-hd-card">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+        <div class="kfrp-split">
           <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 style="margin:0;font-family:var(--yc-serif);font-size:19px;">WebUI 视觉素材画质与 GitHub 原画质包</h3>
-              <span class="yc-hd-pill ${isHD ? "yc-hd-pill-hd" : "yc-hd-pill-std"}">
+            <div class="kfrp-banner-row">
+              <h3 class="kfrp-banner-title">WebUI 视觉素材画质与 GitHub 原画质包</h3>
+              <span class="yc-hd-pill ${clsIf(isHD, "yc-hd-pill-hd", "yc-hd-pill-std")}">
                 ${isHD ? "★ 当前生效：GitHub 原画质 (HD)" : "当前生效：内置轻量压缩 (WebP)"}
               </span>
             </div>
-            <p style="margin:6px 0 0;font-size:12.5px;color:var(--yc-muted);line-height:1.55;">
+            <p class="kfrp-banner-sub">
               安装包默认仅内嵌轻量压缩 WebP（共 <code>${formatBytes(hd.embeddedBytes || 2450000)}</code>）以保持极速启动与小巧体积；你可以随时从仓库
               <code>${esc(hd.sourceRepo || "Presikid/KurumiFrp")}/${esc(hd.sourcePath || "assets/material/webui_v094")}</code>
               一键按需拉取无损级高清原画与高分透明贴纸包（逐张 SHA-256 校验，本地按需覆盖，无需重启服务）。
             </p>
           </div>
           <div class="yc-hd-tier-switch" role="group" aria-label="画质档位切换">
-            <button type="button" class="yc-hd-tier-btn ${!isHD ? "is-active" : ""}" data-hd-mode="embedded" ${hd.downloading ? "disabled" : ""}>
+            <button type="button" class="yc-hd-tier-btn ${clsIf(!isHD, "is-active")}" data-hd-mode="embedded" ${hd.downloading ? "disabled" : ""}>
               内置压缩画质 (${formatBytes(hd.embeddedBytes || 2450000)})
             </button>
-            <button type="button" class="yc-hd-tier-btn ${isHD ? "is-active-hd" : ""}" data-hd-mode="hd" ${!hd.installed || hd.downloading ? "disabled title='请先从 GitHub 拉取原画包'" : ""}>
+            <button type="button" class="yc-hd-tier-btn ${clsIf(isHD, "is-active-hd")}" data-hd-mode="hd" ${!hd.installed || hd.downloading ? "disabled title='请先从 GitHub 拉取原画包'" : ""}>
               GitHub 原画质 (${hd.installed ? formatBytes(hd.installedBytes) : "未拉取"})
             </button>
           </div>
         </div>
 
         <div class="yc-grid-2" style="margin-top:14px;gap:12px;">
-          <div style="padding:12px 14px;border-radius:10px;background:#ffffff;border:1px solid var(--yc-border);">
-            <div style="font-size:12px;color:var(--yc-muted);">默认内嵌压缩方案 (随软件自带)</div>
-            <div style="font-size:16px;font-weight:700;margin:3px 0;">${esc(hd.expectedCount || 35)} 张轻量 WebP · ${formatBytes(hd.embeddedBytes || 2450000)}</div>
-            <div style="font-size:12px;color:var(--yc-ok);">零外网依赖 · 开箱即用</div>
+          <div class="kfrp-stat-box">
+            <div class="kfrp-stat-label">默认内嵌压缩方案 (随软件自带)</div>
+            <div class="kfrp-stat-value">${esc(hd.expectedCount || 35)} 张轻量 WebP · ${formatBytes(hd.embeddedBytes || 2450000)}</div>
+            <div class="kfrp-stat-note" style="color:var(--kfrp-ok);">零外网依赖 · 开箱即用</div>
           </div>
-          <div style="padding:12px 14px;border-radius:10px;background:#ffffff;border:1px solid var(--yc-border);">
-            <div style="font-size:12px;color:var(--yc-muted);">GitHub 仓库原画质素材包 (${esc(hd.sourceRef || "main")})</div>
-            <div style="font-size:16px;font-weight:700;margin:3px 0;">
+          <div class="kfrp-stat-box">
+            <div class="kfrp-stat-label">GitHub 仓库原画质素材包 (${esc(hd.sourceRef || "main")})</div>
+            <div class="kfrp-stat-value">
               ${hd.installed ? `已就绪 ${esc(hd.installedCount)} / ${esc(hd.expectedCount || 35)} 张 · ${formatBytes(hd.installedBytes)}` : "本地尚未下载原画包"}
             </div>
-            <div style="font-size:12px;color:${hd.installed ? "var(--yc-rose)" : "var(--yc-muted)"};">
+            <div class="kfrp-stat-note" style="color:${hd.installed ? "var(--kfrp-crimson-soft)" : "var(--kfrp-ink-3)"};">
               ${hd.installed ? "SHA-256 校验通过 · 支持随时无感秒切" : "拉取后自动保存至 data/hd_assets/ 目录"}
             </div>
           </div>
@@ -5177,8 +5221,8 @@
 
         ${
           hd.downloading
-            ? `<div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#fff4f8;border:1px solid var(--yc-rose-border);">
-                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;color:var(--yc-indigo-ink);">
+            ? `<div class="kfrp-subcard is-accent" style="margin-top:14px;">
+                 <div class="kfrp-split" style="align-items:center;font-size:12.5px;font-weight:600;color:var(--kfrp-ink);">
                    <span id="kfrpHdProgressText">正在拉取并校验 GitHub 原画包：${esc(hd.progressFiles || 0)} / ${esc(hd.progressTotal || 35)} 张 (${esc(pct)}%) ${hd.currentAsset ? "· " + esc(hd.currentAsset) : ""}</span>
                    <span>${formatBytes(hd.progressBytes)} / ${hd.expectedBytes ? formatBytes(hd.expectedBytes) : "计算中"}</span>
                  </div>
@@ -5196,7 +5240,7 @@
             : ""
         }
 
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;">
+        <div class="kfrp-action-row">
           <button type="button" class="yc-btn yc-btn-primary" data-hd-pull ${hd.downloading ? "disabled" : ""}>
             ${hd.installed ? "重新校验 / 同步 GitHub 原画包" : "⬇ 从 GitHub 仓库拉取原画质素材包"}
           </button>
@@ -5254,7 +5298,7 @@
             const st = await apiFetch("/api/assets/hd/mode", { method: "POST", body: { preferHD: wantHD } });
             STATE.hdAssets = Object.assign({}, STATE.hdAssets, st || {});
             refreshAllDOMAssetQuality();
-            toast(wantHD ? "已切换为 GitHub 原画质显示！" : "已切换回内置轻量压缩画质！");
+            toast(wantHD ? "已切换为 GitHub 原画质显示" : "已切换回内置轻量压缩画质");
             renderActiveView(true);
           } catch (err) {
             toast(err.message, true);
@@ -5292,24 +5336,24 @@
       ${buildHDAssetPackCardHTML()}
 
       <div class="yc-card">
-        <h3 style="margin:0 0 12px;font-family:var(--yc-serif);font-size:20px;">内置核心状态与一键无缝热更新</h3>
+        <div class="kfrp-pane-head"><h3 class="kfrp-pane-title">内置核心状态与一键无缝热更新</h3></div>
         <div class="yc-grid-2" style="margin-bottom:16px;">
-          <div style="padding:14px;border-radius:10px;background:#faf9fe;border:1px solid var(--yc-border);">
-            <div style="font-size:12px;color:var(--yc-muted);">KurumiFrp 当前版本</div>
-            <div style="font-size:20px;font-weight:700;margin:4px 0;">v${esc(STATE.version)}</div>
-            ${chk && chk.app ? `<div style="font-size:12.5px;color:${chk.app.hasUpdate ? "var(--yc-rose)" : "var(--yc-ok)"};">最新构建: v${esc(chk.app.latest)} ${chk.app.error ? "· " + esc(chk.app.error) : ""}</div>` : ""}
+          <div class="kfrp-stat-box">
+            <div class="kfrp-stat-label">KurumiFrp 当前版本</div>
+            <div class="kfrp-stat-value">v${esc(STATE.version)}</div>
+            ${chk && chk.app ? `<div class="kfrp-stat-note" style="color:${chk.app.hasUpdate ? "var(--kfrp-crimson-soft)" : "var(--kfrp-ok)"};">最新构建: v${esc(chk.app.latest)} ${chk.app.error ? "· " + esc(chk.app.error) : ""}</div>` : ""}
           </div>
-          <div style="padding:14px;border-radius:10px;background:#faf9fe;border:1px solid var(--yc-border);">
-            <div style="font-size:12px;color:var(--yc-muted);">上游官方 fatedier/frp 核心</div>
-            <div style="font-size:20px;font-weight:700;margin:4px 0;">frps ${esc(core.frpsVersion || "未检测")} / frpc ${esc(core.frpcVersion || "未检测")}</div>
-            <div style="font-size:12px;color:var(--yc-muted);">来源: <code>${esc(core.coreSource || "bundled")}</code></div>
+          <div class="kfrp-stat-box">
+            <div class="kfrp-stat-label">上游官方 fatedier/frp 核心</div>
+            <div class="kfrp-stat-value">frps ${esc(core.frpsVersion || "未检测")} / frpc ${esc(core.frpcVersion || "未检测")}</div>
+            <div class="kfrp-stat-note">来源: <code>${esc(core.coreSource || "bundled")}</code></div>
           </div>
         </div>
 
         <label class="yc-field">
           <span class="yc-field-label">GitHub 下载代理 (同时供原画包拉取与核心升级使用，留空自动识别系统代理 ${STATE.systemProxy ? esc(STATE.systemProxy) : ""})</span>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="updProxyInput" type="text" style="flex:1;min-width:240px;" value="${esc(STATE.updateProxy || "")}" placeholder="如 http://127.0.0.1:2080 或 socks5://127.0.0.1:10808" />
+          <div class="kfrp-field-row">
+            <input id="updProxyInput" type="text" value="${esc(STATE.updateProxy || "")}" placeholder="如 http://127.0.0.1:2080 或 socks5://127.0.0.1:10808" />
             <button type="button" class="yc-btn yc-btn-outline" id="btnSaveUpdProxy">保存代理</button>
             <button type="button" class="yc-btn yc-btn-primary" id="btnCheckUpdates">检查更新</button>
             <button type="button" class="yc-btn yc-btn-indigo" id="btnApplyFrpUpdate">热更新官方 FRP 核心</button>
@@ -5404,7 +5448,7 @@
     const dimLabel = isHD && hd.dimensions && hd.dimensions[aKey] ? hd.dimensions[aKey] : a.animated ? "GIF LOOP" : a.cat;
     return `<div class="yc-gallery-tile" data-gal-open="${esc(a.id)}" role="button" tabindex="0" aria-label="查看 ${esc(a.title)}">
       <div class="yc-gallery-img-wrap">
-        <img src="${assetUrl(a.src)}" alt="${esc(a.title)}" class="${a.sticker ? "is-sticker" : ""}" loading="lazy" decoding="async" />
+        <img src="${assetUrl(a.src)}" alt="${esc(a.title)}" class="${clsIf(a.sticker, "is-sticker")}" loading="lazy" decoding="async" />
       </div>
       <div class="yc-gallery-caption">
         <span>${pad2(i + 1)} · ${esc(a.title)}</span>
@@ -5475,6 +5519,7 @@
     const items = galleryItemsForCat();
     const pct = hd.downloading && hd.progressTotal > 0 ? Math.min(100, Math.round((hd.progressFiles / hd.progressTotal) * 100)) : 0;
     const shown = Math.min(items.length, Math.max(GALLERY_BATCH, STATE.galleryShown || GALLERY_BATCH));
+    const galBtnCls = (k) => " yc-btn" + (STATE.galleryCat === k ? " yc-btn-indigo" : " yc-btn-outline");
     STATE.galleryShown = shown;
 
     main.innerHTML = `
@@ -5482,7 +5527,7 @@
         <div>
           <div class="kfrp-banner-row">
             <strong class="kfrp-banner-title">画廊当前渲染画质：${isHD ? "GitHub 原画质素材包 (HD 无损级原图)" : "内置轻量压缩包 (标准 WebP)"}</strong>
-            <span class="yc-hd-pill ${isHD ? "yc-hd-pill-hd" : "yc-hd-pill-std"}${isHD ? "" : " kfrp-pill-dim"}">
+            <span class="yc-hd-pill ${clsIf(isHD, "yc-hd-pill-hd", "yc-hd-pill-std")}${clsIf(isHD, "", " kfrp-pill-dim")}">
               ${isHD ? "HD ACTIVE · " + formatBytes(hd.installedBytes) : "EMBEDDED · " + formatBytes(hd.embeddedBytes || 2450000)}
             </span>
           </div>
@@ -5499,7 +5544,7 @@
         <div class="kfrp-banner-actions">
           ${
             hd.installed
-              ? `<button type="button" class="yc-btn ${isHD ? "yc-btn-outline" : "yc-btn-primary"} yc-btn-sm${isHD ? " kfrp-btn-on-dark" : ""}" data-hd-mode="${isHD ? "embedded" : "hd"}">
+              ? `<button type="button" class="yc-btn ${clsIf(isHD, "yc-btn-outline", "yc-btn-primary")} yc-btn-sm${clsIf(isHD, " kfrp-btn-on-dark")}" data-hd-mode="${isHD ? "embedded" : "hd"}">
                    ${isHD ? "切回内置压缩画质" : "启用 GitHub 原画质"}
                  </button>`
               : `<button type="button" class="yc-btn yc-btn-primary yc-btn-sm" data-hd-pull ${hd.downloading ? "disabled" : ""}>
@@ -5529,7 +5574,7 @@
             ]
               .map(
                 ([k, l]) =>
-                  `<button type="button" class="yc-btn ${STATE.galleryCat === k ? "yc-btn-indigo" : "yc-btn-outline"} yc-btn-sm" data-gal-cat="${k}" aria-pressed="${
+                  `<button type="button" class="${galBtnCls(k)} yc-btn-sm" data-gal-cat="${k}" aria-pressed="${
                     STATE.galleryCat === k ? "true" : "false"
                   }">${esc(l)}</button>`
               )
@@ -5700,7 +5745,7 @@
         <div class="yc-card">
           <div class="kfrp-pane-head">
             <h3 class="kfrp-pane-title">管理员账号与密码修改</h3>
-            <span class="yc-tag ${STATE.needsPasswordSetup ? "yc-tag-warn" : "yc-tag-ok"}">
+            <span class="yc-tag ${clsIf(STATE.needsPasswordSetup, "yc-tag-warn", "yc-tag-ok")}">
               ${STATE.needsPasswordSetup ? "当前为空密码 · 建议立即设密" : "PBKDF2-SHA256 保护中"}
             </span>
           </div>
@@ -5961,6 +6006,7 @@
 
   // ==================== Cover Picker & TOML Import Modals & Live SSE Logs ====================
   function openCoverPickerModal(currentAsset, onPick) {
+    const isPicked = (a) => currentAsset === "k_" + a.id;
     openModal(
       `<div class="yc-modal-head">
          <h3 class="yc-modal-title">选择实例卡片狂三竖版立绘 (3:4 精选)</h3>
@@ -5969,7 +6015,7 @@
        <div class="yc-gallery-wall kfrp-cover-wall">
          ${PORTRAIT_COVERS.map(
            (a, i) => `
-           <div class="yc-gallery-tile${currentAsset === "k_" + a.id ? " is-selected" : ""}" data-pick-cover="k_${esc(a.id)}" role="button" tabindex="0" aria-label="选用立绘 ${esc(a.title)}">
+           <div class="yc-gallery-tile${clsIf(isPicked(a), " is-selected")}" data-pick-cover="k_${esc(a.id)}" role="button" tabindex="0" aria-label="选用立绘 ${esc(a.title)}">
              <div class="yc-framed-portrait kfrp-cover-frame">
                <img src="${assetUrl(a.src)}" alt="${esc(a.title)}" loading="lazy" decoding="async" />
                <span class="yc-portrait-num">${pad2(i + 1)}</span>
@@ -6009,7 +6055,7 @@
        </label>
        <label class="yc-field">
          <span class="yc-field-label">粘贴或选择本地 .toml 文件内容</span>
-         <textarea id="impTomlText" rows="12" style="font-family:var(--yc-mono);font-size:12.5px;" placeholder="# 粘贴官方 ${kind}.toml 内容…"></textarea>
+         <textarea id="impTomlText" rows="12" aria-label="粘贴官方 ${kind}.toml 内容" placeholder="# 粘贴官方 ${kind}.toml 内容…"></textarea>
        </label>
        <div class="yc-modal-foot">
          <input type="file" id="impFileInput" accept=".toml,.ini,.txt" style="margin-right:auto;font-size:12px;" />
@@ -6301,6 +6347,26 @@
       }
       return;
     }
+    // 抽屉打开时把 Tab 锁在导航内，避免焦点跑到被遮住的页面内容里
+    if (e.key === "Tab" && isNavDrawerOpen()) {
+      const nav = $("kfrpTopNav");
+      const list = nav ? Array.prototype.slice.call(nav.querySelectorAll("button,a[href],[tabindex]:not([tabindex='-1'])")) : [];
+      if (list.length) {
+        const first = list[0];
+        const last = list[list.length - 1];
+        const inside = nav.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === first)) {
+          e.preventDefault();
+          last.focus();
+          return;
+        }
+        if (!e.shiftKey && (!inside || document.activeElement === last)) {
+          e.preventDefault();
+          first.focus();
+          return;
+        }
+      }
+    }
     // Ctrl/Cmd + S
     if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
       e.preventDefault();
@@ -6395,6 +6461,8 @@
       });
     }
     if (navScrim) navScrim.addEventListener("click", closeNavDrawer);
+    const navClose = $("kfrpNavClose");
+    if (navClose) navClose.addEventListener("click", closeNavDrawer);
     window.addEventListener("resize", () => {
       if (window.innerWidth > 1024) closeNavDrawer();
     });

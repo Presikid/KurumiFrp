@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>KurumiFrp · 全量 FRP 控制台与跨实例远控中心</title>
   <link rel="icon" type="image/webp" href="assets/s_31.webp" />
+  <meta name="theme-color" content="#0b0910" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <a class="kfrp-skip-link" href="#mainViewport">跳到主要内容</a>
   <!-- Strict Pre-Authentication Gate: Zero panel DOM or state exposure prior to login -->
   <section id="loginGate" class="yc-login-stage" aria-label="登录验证">
-    <div id="loginBgLayer" class="yc-login-bg-layer"></div>
-    <div class="yc-login-scrim"></div>
+    <div id="loginBgLayer" class="yc-login-bg-layer" aria-hidden="true"></div>
+    <div class="yc-login-scrim" aria-hidden="true"></div>
     <div class="yc-login-shell">
       <div class="yc-login-showcase">
         <span class="yc-eyebrow">KURUMIFRP · OFFICIAL FRP V1 ENGINE</span>
@@ -25,7 +26,7 @@
 
       <form id="loginForm" class="yc-login-card" autocomplete="on">
         <div class="yc-login-card-head">
-          <img src="assets/s_36.webp" alt="Kurumi Animated Avatar" class="yc-login-avatar" />
+          <img src="assets/s_36.webp" alt="" class="yc-login-avatar" decoding="async" />
           <div>
             <div class="yc-login-kicker">AUTHENTICATION REQUIRED</div>
             <h2 class="yc-login-title">控制台安全登录</h2>
@@ -34,7 +35,7 @@
         <div id="loginFirstRunHint" class="yc-notice yc-notice-pink" hidden>
           首次启动默认用户名为 <code>admin</code>，密码留空即可直接登录；进入后可在「应用与画廊 → 面板设置与账户安全」修改专属密码及服务端口。
         </div>
-        <div id="loginErrorBox" class="yc-notice yc-notice-danger" hidden></div>
+        <div id="loginErrorBox" class="yc-notice yc-notice-danger" role="alert" hidden></div>
 
         <label class="yc-field">
           <span class="yc-field-label">管理员用户名</span>
@@ -69,7 +70,7 @@
       </button>
 
       <div class="yc-brand" data-nav="home" role="button" tabindex="0" aria-label="返回主舞台">
-        <img src="assets/s_31.webp" alt="KurumiFrp" class="yc-brand-avatar" />
+        <img src="assets/s_31.webp" alt="" class="yc-brand-avatar" decoding="async" />
         <div class="yc-brand-text">
           <span class="yc-brand-name">KurumiFrp</span>
           <span id="topVersionBadge" class="yc-brand-ver">v0.9.11</span>
@@ -77,6 +78,11 @@
       </div>
 
       <nav id="kfrpTopNav" class="yc-topnav" aria-label="主导航">
+        <!-- 抽屉模式下的标题行：给一个显式关闭入口，不必依赖点遮罩 -->
+        <div class="kfrp-nav-head">
+          <span>分区导航</span>
+          <button type="button" class="kfrp-icon-btn" id="kfrpNavClose" aria-label="收起分区导航">✕</button>
+        </div>
         <button type="button" class="yc-nav-item is-active" data-nav="home">
           <span class="yc-nav-en">HOME</span>
           <span class="yc-nav-zh">主舞台</span>
@@ -119,8 +125,8 @@
     <main id="mainViewport" class="yc-main-viewport" tabindex="-1">
       <!-- View 1: HOME (Yuimi-Chaya Kisara Full-Bleed Stage) -->
       <section id="viewHome" class="yc-view yc-home-stage">
-        <div id="homeSlidesContainer" class="yc-home-slides"></div>
-        <div class="yc-home-scrim"></div>
+        <div id="homeSlidesContainer" class="yc-home-slides" aria-hidden="true"></div>
+        <div class="yc-home-scrim" aria-hidden="true"></div>
 
         <div class="yc-home-center">
           <div class="yc-home-kicker">CONNECTION-DRIVEN FRP V1 ORCHESTRATOR</div>
@@ -136,7 +142,7 @@
 
         <!-- Bottom-Left Capsule (Yuimi-Chaya signature bottom-left control capsule) -->
         <div class="yc-home-capsule">
-          <img id="homeCapsuleThumb" src="assets/s_01.webp" alt="Current Slide" class="yc-capsule-thumb" />
+          <img id="homeCapsuleThumb" src="assets/s_01.webp" alt="" class="yc-capsule-thumb" decoding="async" />
           <div class="yc-capsule-meta">
             <span id="homeCapsuleIndex" class="yc-capsule-idx">SLIDE 01 / 11</span>
             <strong id="homeCapsuleTitle" class="yc-capsule-name">古典藏书阁斜阳</strong>
@@ -171,7 +177,7 @@
               <button type="button" id="btnImportServerToml" class="yc-btn yc-btn-outline">导入 frps.toml</button>
             </div>
           </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_13.webp');"></div>
+          <div class="yc-page-hero-art" style="background-image: url('assets/s_13.webp');" aria-hidden="true"></div>
         </div>
 
         <div class="yc-workspace-container">
@@ -194,7 +200,7 @@
               <button type="button" id="btnImportClientToml" class="yc-btn yc-btn-outline">导入 frpc.toml</button>
             </div>
           </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_14.webp');"></div>
+          <div class="yc-page-hero-art" style="background-image: url('assets/s_14.webp');" aria-hidden="true"></div>
         </div>
 
         <div class="yc-workspace-container">
@@ -213,7 +219,7 @@
               基于真实的 <code>frpc → frps</code> 实例连接关系自动构建控制平面：服务端可跨公网/NAT 直接管理已连入的客户端实例配置，并协同多台无公网 IP 主机（如家里电脑 C 与朋友电脑 E）一键打通 <code>XTCP</code> 点对点直连隧道。
             </p>
           </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_15.webp');"></div>
+          <div class="yc-page-hero-art" style="background-image: url('assets/s_15.webp');" aria-hidden="true"></div>
         </div>
 
         <div class="yc-workspace-container">
@@ -232,7 +238,7 @@
               管理多套独立工作区配置方案、默认内置轻量压缩 WebP 并支持一键从 GitHub 仓库按需拉取 SHA-256 校验原画质素材包、热更新上游官方 <code>fatedier/frp</code> 核心与本体，并维护单用户登录凭据。
             </p>
           </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_16.webp');"></div>
+          <div class="yc-page-hero-art" style="background-image: url('assets/s_16.webp');" aria-hidden="true"></div>
         </div>
 
         <div class="yc-workspace-container">
