@@ -13,12 +13,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/Presikid/KurumiFrp/internal/childprocess"
 )
+
+const (
+	// remoteSessionIdleTTL 远控会话超过该时长没有心跳即视为失效（#33）。
+	remoteSessionIdleTTL = 10 * time.Minute
+	// remoteSessionMaxCount 单个 frps 实例的会话上限，防止伪造条目无限膨胀（#33）。
+	remoteSessionMaxCount = 128
+	// maskedRemoteSecret 与 RenderClientTOML(MaskSecrets: true) 输出的掩码一致（#31）。
+	maskedRemoteSecret = "********"
+	// bridgeConfigPrefix 远控桥接配置文件名固定前缀，删除时据此校验（#27）。
+	bridgeConfigPrefix = "bridge_"
+)
+
+// remoteClientIDPattern 客户端自报的 kurumi_client_id 只允许安全字符：
+// 它会进 JSON、桥接文件名和 TOML，必须先挡掉 "../" 之类的路径穿越片段（#27）。
+var remoteClientIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// remoteRunIDPattern frp Login 的 run_id 只允许安全字符，非法值降级为无 runID 会话（#28）。
+var remoteRunIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
 
 // remoteClientSession tracks a live KurumiFrp client (frpc) instance connected to a local frps server.
 type remoteClientSession struct {
@@ -70,10 +89,12 @@ type P2PPairRequest struct {
 	TunnelBaseName     string `json:"tunnelBaseName"`
 	P2PType            string `json:"p2pType"` // "xtcp" (default), "stcp", "sudp"
 	SecretKey          string `json:"secretKey"`
-	HostClientID       string `json:"hostClientId"`       // e.g., Client C (exposes local service)
-	HostLocalIP        string `json:"hostLocalIP"`        // default 127.0.0.1
-	HostLocalPort      int    `json:"hostLocalPort"`      // e.g., 3389 / 25565 / 7777
-	VisitorClientID    string `json:"visitorClientId"`    // optional: e.g., Client E (if also controlled via Server A; empty if E configures locally)
+	HostClientID       string `json:"hostClientId"`        // e.g., Client C (exposes local service)
+	HostRunID          string `json:"hostRunId,omitempty"` // optional: 同 clientID 多实例时精确定位被访问端
+	HostLocalIP        string `json:"hostLocalIP"`         // default 127.0.0.1
+	HostLocalPort      int    `json:"hostLocalPort"`       // e.g., 3389 / 25565 / 7777
+	VisitorClientID    string `json:"visitorClientId"`     // optional: e.g., Client E (if also controlled via Server A; empty if E configures locally)
+	VisitorRunID       string `json:"visitorRunId,omitempty"`
 	VisitorBindIP      string `json:"visitorBindIP"`      // default 127.0.0.1
 	VisitorBindPort    int    `json:"visitorBindPort"`    // e.g., 17777
 	KeepTunnelOpen     bool   `json:"keepTunnelOpen"`     // keep XTCP hole-punched link warm
@@ -140,9 +161,19 @@ func terminateVisitorBridge(b *visitorBridge) {
 	case <-time.After(1500 * time.Millisecond):
 		_ = childprocess.Kill(b.cmd)
 	}
-	if b.cfgPath != "" {
-		_ = os.Remove(b.cfgPath)
+	removeBridgeConfig(b.cfgPath)
+}
+
+// removeBridgeConfig 只删除本进程生成的 bridge_*.toml（#27 删除路径同样校验，避免外部字符串拼出任意路径）。
+func removeBridgeConfig(path string) {
+	if strings.TrimSpace(path) == "" {
+		return
 	}
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, bridgeConfigPrefix) || !strings.HasSuffix(base, ".toml") {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // handleClientAgentHTTP runs on the client host's 127.0.0.1:<agentPort> and strictly scopes operations
@@ -187,10 +218,11 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 		}
 		views := rs.Views(doc)
 		lines, _ := rs.Logs(clientID)
-		sanitized := *target
+		sanitized := maskRemoteClientSecrets(*target)
 		sanitized.CtrlSecret = ""
 		sanitized.AgentToken = ""
-		rendered := RenderClientTOML(*target, ClientRuntimeInjections{Preview: true, MaskSecrets: false})
+		// #31: 快照要过管理员浏览器，明文 auth token / OIDC secret / 隧道密钥 / HTTP/Plugin 密码一律掩码回传。
+		rendered := RenderClientTOML(*target, ClientRuntimeInjections{Preview: true, MaskSecrets: true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"profile": sanitized,
 			"runtime": views[clientID],
@@ -224,16 +256,13 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 					if strings.TrimSpace(upd.Name) == "" {
 						upd.Name = prev.Name
 					}
+					// #31: 快照里密钥是 ********，原样提交时按「掩码=保留原值」还原，不能把掩码写回库里。
+					upd = mergeMaskedRemoteSecrets(prev, upd)
 					if !req.AllowUpstreamChange {
-						upd.ServerAddr = prev.ServerAddr
-						upd.ServerPort = prev.ServerPort
-						upd.AuthMethod = prev.AuthMethod
-						upd.AuthToken = prev.AuthToken
-						upd.Protocol = prev.Protocol
-						upd.TLSEnable = prev.TLSEnable
-						upd.TLSServerName = prev.TLSServerName
-					} else if upd.AuthToken == "********" {
-						upd.AuthToken = prev.AuthToken
+						upd = preserveUpstreamIdentity(prev, upd)
+					} else if vErr := validateRemoteUpstream(upd); vErr != nil {
+						// #29: 允许改上游时也必须校验，否则会静默落成 127.0.0.1:7000 让客户端失联。
+						return vErr
 					}
 					if upd.Tunnels == nil {
 						upd.Tunnels = []TunnelRule{}
@@ -260,10 +289,10 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 			return
 		}
 		rs.notifyChange()
-		sanitized := saved
+		sanitized := maskRemoteClientSecrets(saved)
 		sanitized.CtrlSecret = ""
 		sanitized.AgentToken = ""
-		rendered := RenderClientTOML(saved, ClientRuntimeInjections{Preview: true, MaskSecrets: false})
+		rendered := RenderClientTOML(saved, ClientRuntimeInjections{Preview: true, MaskSecrets: true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"profile": sanitized,
@@ -293,10 +322,10 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 						return parseErr
 					}
 					if !req.AllowUpstreamChange {
-						upd.ServerAddr = prev.ServerAddr
-						upd.ServerPort = prev.ServerPort
-						upd.AuthMethod = prev.AuthMethod
-						upd.AuthToken = prev.AuthToken
+						// #29: 锁定上游要连传输方式一起回滚，否则 KCP/TLS 相关字段会被 TOML 改掉导致连不上。
+						upd = preserveUpstreamIdentity(prev, upd)
+					} else if vErr := validateRemoteUpstream(upd); vErr != nil {
+						return vErr
 					}
 					d.Clients[i] = upd
 					saved = upd
@@ -315,10 +344,10 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 			return
 		}
 		rs.notifyChange()
-		sanitized := saved
+		sanitized := maskRemoteClientSecrets(saved)
 		sanitized.CtrlSecret = ""
 		sanitized.AgentToken = ""
-		rendered := RenderClientTOML(saved, ClientRuntimeInjections{Preview: true, MaskSecrets: false})
+		rendered := RenderClientTOML(saved, ClientRuntimeInjections{Preview: true, MaskSecrets: true})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"profile": sanitized,
@@ -339,6 +368,87 @@ func (rs *RuntimeSupervisor) handleClientAgentHTTP(w http.ResponseWriter, r *htt
 	default:
 		writeError(w, http.StatusNotFound, "unknown client agent action")
 	}
+}
+
+// preserveUpstreamIdentity 锁定上游连接身份（#29）：Protocol / TLS 也在内，
+// 否则管理员改一条隧道就可能把客户端指到别的服务端或换掉传输层而永久失联。
+func preserveUpstreamIdentity(prev, upd ClientProfile) ClientProfile {
+	upd.ServerAddr = prev.ServerAddr
+	upd.ServerPort = prev.ServerPort
+	upd.AuthMethod = prev.AuthMethod
+	upd.AuthToken = prev.AuthToken
+	upd.Protocol = prev.Protocol
+	upd.TLSEnable = prev.TLSEnable
+	upd.TLSServerName = prev.TLSServerName
+	return upd
+}
+
+// validateRemoteUpstream 校验最终落库的上游连接参数（#29）：即使允许改上游，也不能是空地址/非法端口。
+func validateRemoteUpstream(upd ClientProfile) error {
+	if strings.TrimSpace(upd.ServerAddr) == "" {
+		return errors.New("服务端地址不能为空")
+	}
+	if upd.ServerPort <= 0 || upd.ServerPort > 65535 {
+		return errors.New("服务端端口需在 1~65535 之间")
+	}
+	return nil
+}
+
+// mergeMaskedRemoteSecrets 按「掩码 = 保留原值」还原被 MaskSecrets 掩掉的密钥（#31），
+// 规则与 ApplyTOMLToClient 完全一致：AuthToken / OIDCClientSecret / 隧道 SecretKey / HTTPPassword / PluginPassword。
+func mergeMaskedRemoteSecrets(prev, upd ClientProfile) ClientProfile {
+	upd.Tunnels = append([]TunnelRule(nil), upd.Tunnels...)
+	if upd.AuthToken == maskedRemoteSecret {
+		upd.AuthToken = prev.AuthToken
+	}
+	if upd.OIDCClientSecret == maskedRemoteSecret {
+		upd.OIDCClientSecret = prev.OIDCClientSecret
+	}
+	prevByName := make(map[string]TunnelRule, len(prev.Tunnels))
+	for _, pt := range prev.Tunnels {
+		prevByName[pt.Name] = pt
+	}
+	for i := range upd.Tunnels {
+		old, ok := prevByName[upd.Tunnels[i].Name]
+		if !ok {
+			continue
+		}
+		if upd.Tunnels[i].SecretKey == maskedRemoteSecret {
+			upd.Tunnels[i].SecretKey = old.SecretKey
+		}
+		if upd.Tunnels[i].HTTPPassword == maskedRemoteSecret {
+			upd.Tunnels[i].HTTPPassword = old.HTTPPassword
+		}
+		if upd.Tunnels[i].PluginPassword == maskedRemoteSecret {
+			upd.Tunnels[i].PluginPassword = old.PluginPassword
+		}
+	}
+	return upd
+}
+
+// maskRemoteClientSecrets 给回传给服务端管理员的 profile 副本打码（#31）：远端主机的明文密钥不该流到管理员浏览器，
+// 前端把 ******** 原样提交回来时由 mergeMaskedRemoteSecrets 还原成库中现值。
+func maskRemoteClientSecrets(upd ClientProfile) ClientProfile {
+	// Tunnels 是切片，必须深拷贝后再打码，否则会把库里真实密钥就地改成 ********。
+	upd.Tunnels = append([]TunnelRule(nil), upd.Tunnels...)
+	if upd.AuthToken != "" {
+		upd.AuthToken = maskedRemoteSecret
+	}
+	if upd.OIDCClientSecret != "" {
+		upd.OIDCClientSecret = maskedRemoteSecret
+	}
+	for i := range upd.Tunnels {
+		if upd.Tunnels[i].SecretKey != "" {
+			upd.Tunnels[i].SecretKey = maskedRemoteSecret
+		}
+		if upd.Tunnels[i].HTTPPassword != "" {
+			upd.Tunnels[i].HTTPPassword = maskedRemoteSecret
+		}
+		if upd.Tunnels[i].PluginPassword != "" {
+			upd.Tunnels[i].PluginPassword = maskedRemoteSecret
+		}
+	}
+	return upd
 }
 
 // recordRemoteClientEvent ingests Login / Ping / NewProxy metadata from official frps HTTP Server Plugin callbacks.
@@ -371,8 +481,12 @@ func (rs *RuntimeSupervisor) recordRemoteClientEvent(serverID string, proc *mana
 	}
 
 	clientID := stringField(metas, "kurumi_client_id")
-	if clientID == "" {
+	// #27: clientID 全是客户端自报的，会进桥接配置文件名，先过白名单挡掉 "../" 等路径穿越片段。
+	if !remoteClientIDPattern.MatchString(clientID) {
 		return
+	}
+	if runID != "" && !remoteRunIDPattern.MatchString(runID) {
+		runID = ""
 	}
 	clientName := nonEmptyStr(stringField(metas, "kurumi_client_name"), clientID)
 	rawCtrlProxy := nonEmptyStr(stringField(metas, "kurumi_ctrl_proxy"), internalCtrlProxyPrefix+clientID)
@@ -389,18 +503,44 @@ func (rs *RuntimeSupervisor) recordRemoteClientEvent(serverID string, proc *mana
 	appVer := stringField(metas, "kurumi_app_ver")
 
 	now := time.Now()
+	// #28: 会话身份改为 (clientID, runID)。runID 由 frp 连接自身分配、客户端无法替别人指定，
+	// 因此同 clientID 的多实例并存互不覆盖，伪造 clientID 也顶不掉真身（ctrlKey/agent token 各自独立）。
+	sessKey := remoteSessionKey(clientID, runID)
 	proc.mu.Lock()
 	if proc.remoteClients == nil {
 		proc.remoteClients = make(map[string]*remoteClientSession)
 	}
-	sess, exists := proc.remoteClients[clientID]
-	if !exists {
+	if runID == "" {
+		// 已存在绑定了 run_id 的同名会话时，不带 run_id 的事件无法自证是同一实例，视为伪造直接丢弃，
+		// 否则它会以旧式键另开一条影子会话，让管理员看到重影（#28）。
+		for _, s := range proc.remoteClients {
+			if s != nil && s.clientID == clientID && s.runID != "" {
+				proc.mu.Unlock()
+				return
+			}
+		}
+	}
+	sess, exists := proc.remoteClients[sessKey]
+	if exists && sess != nil {
+		// 只有携带同一 run_id / frp user 的事件才能更新既有会话。
+		if sess.frpUser != "" && frpUser != "" && sess.frpUser != frpUser {
+			proc.mu.Unlock()
+			return
+		}
+	}
+	if !exists || sess == nil {
+		// #33: 会话表有上限；满了先淘汰超时条目，仍满则丢弃该事件，避免伪造条目挤掉真实会话。
+		if len(proc.remoteClients) >= remoteSessionMaxCount && !pruneRemoteSessionsLocked(proc, now) {
+			proc.mu.Unlock()
+			return
+		}
 		sess = &remoteClientSession{
 			serverID:    serverID,
 			clientID:    clientID,
+			runID:       runID,
 			connectedAt: now,
 		}
-		proc.remoteClients[clientID] = sess
+		proc.remoteClients[sessKey] = sess
 	}
 	sess.clientName = clientName
 	if frpUser != "" {
@@ -423,9 +563,6 @@ func (rs *RuntimeSupervisor) recordRemoteClientEvent(serverID string, proc *mana
 	}
 	if remoteAddr != "" {
 		sess.remoteAddr = remoteAddr
-	}
-	if runID != "" {
-		sess.runID = runID
 	}
 	sess.ctrlProxyName = qualifiedCtrl
 	if ctrlKey != "" {
@@ -458,6 +595,13 @@ func buildRemoteClientSummaries(serverID string, proc *managedProc) []RemoteClie
 	now := time.Now()
 	out := make([]RemoteClientSummary, 0, len(proc.remoteClients))
 	for _, s := range proc.remoteClients {
+		if s == nil {
+			continue
+		}
+		// #33: 只回传在线或最近 10 分钟内活跃过的会话，历史/伪造条目不再永久占面板并撑大 /api/state。
+		if now.Sub(s.lastPingAt) >= remoteSessionIdleTTL {
+			continue
+		}
 		pCount := 0
 		for pName := range proc.conns {
 			if s.frpUser != "" && strings.HasPrefix(pName, s.frpUser+".") {
@@ -496,8 +640,51 @@ func buildRemoteClientSummaries(serverID string, proc *managedProc) []RemoteClie
 	return out
 }
 
+// remoteSessionKey 生成会话表键：#28 之后会话身份是 (clientID, runID)；
+// 老客户端/旧 meta 不带 run_id 时退回只用 clientID（兼容旧行为，但不会覆盖已绑定 run_id 的会话）。
+func remoteSessionKey(clientID, runID string) string {
+	if runID == "" {
+		return clientID
+	}
+	return clientID + "::" + runID
+}
+
+// pruneRemoteSessionsLocked 清理超过 remoteSessionIdleTTL 无心跳的会话，返回是否清理过（调用方需持 proc.mu）。
+func pruneRemoteSessionsLocked(proc *managedProc, now time.Time) bool {
+	if proc == nil {
+		return false
+	}
+	pruned := false
+	for k, s := range proc.remoteClients {
+		if s == nil || now.Sub(s.lastPingAt) >= remoteSessionIdleTTL {
+			delete(proc.remoteClients, k)
+			pruned = true
+		}
+	}
+	return pruned
+}
+
+// reapStaleRemoteSessions 随周期轮询淘汰长时间无心跳的远控会话（#33）。
+func (rs *RuntimeSupervisor) reapStaleRemoteSessions() {
+	now := time.Now()
+	rs.mu.RLock()
+	procs := make([]*managedProc, 0, len(rs.procs))
+	for _, p := range rs.procs {
+		procs = append(procs, p)
+	}
+	rs.mu.RUnlock()
+	for _, p := range procs {
+		if p == nil {
+			continue
+		}
+		p.mu.Lock()
+		pruneRemoteSessionsLocked(p, now)
+		p.mu.Unlock()
+	}
+}
+
 // resolveRemoteAgentEndpoint returns the loopback base URL and agent token to reach a connected frpc instance.
-func (rs *RuntimeSupervisor) resolveRemoteAgentEndpoint(serverID, clientID string) (string, *remoteClientSession, error) {
+func (rs *RuntimeSupervisor) resolveRemoteAgentEndpoint(serverID, clientID, runID string) (string, *remoteClientSession, error) {
 	rs.mu.RLock()
 	proc, ok := rs.procs[serverID]
 	rs.mu.RUnlock()
@@ -507,8 +694,25 @@ func (rs *RuntimeSupervisor) resolveRemoteAgentEndpoint(serverID, clientID strin
 
 	proc.mu.Lock()
 	var sessCopy remoteClientSession
-	if s, exists := proc.remoteClients[clientID]; exists && s != nil {
-		sessCopy = *s
+	if runID != "" {
+		if s, exists := proc.remoteClients[remoteSessionKey(clientID, runID)]; exists && s != nil {
+			sessCopy = *s
+		}
+	} else {
+		// #28: 只有 clientID 时按 clientID 扫一遍（兼容旧调用）；同名多实例则拒绝，避免把管理员操作投到别的实例。
+		var matched []*remoteClientSession
+		for _, s := range proc.remoteClients {
+			if s != nil && s.clientID == clientID {
+				matched = append(matched, s)
+			}
+		}
+		if len(matched) > 1 {
+			proc.mu.Unlock()
+			return "", nil, errors.New("该客户端 ID 存在多个在线实例，请指定 runId 精确路由")
+		}
+		if len(matched) == 1 {
+			sessCopy = *matched[0]
+		}
 	}
 	proc.mu.Unlock()
 
@@ -552,15 +756,14 @@ func (rs *RuntimeSupervisor) resolveRemoteAgentEndpoint(serverID, clientID strin
 }
 
 func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteClientSession, owner *managedProc) (int, error) {
-	key := srv.ID + "::" + sess.clientID
+	// #28: 桥接也按 (clientID, runID) 分开缓存，避免两个同名实例互相顶掉对方的 STCP 通道。
+	key := srv.ID + "::" + remoteSessionKey(sess.clientID, sess.runID)
 
 	rs.bridgeMu.Lock()
 	if existing, ok := rs.bridges[key]; ok && existing != nil {
 		select {
 		case <-existing.done:
-			if existing.cfgPath != "" {
-				_ = os.Remove(existing.cfgPath)
-			}
+			removeBridgeConfig(existing.cfgPath)
 			delete(rs.bridges, key)
 		default:
 			if existing.ctrlProxy == sess.ctrlProxyName && existing.ctrlSecret == sess.ctrlSecret {
@@ -628,7 +831,8 @@ func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteC
 	fmt.Fprintf(&tb, "bindPort = %d\n", bindPort)
 	tb.WriteString("transport.useEncryption = true\n")
 
-	cfgPath := filepath.Join(rs.runtimeDir, fmt.Sprintf("bridge_%s_%s.toml", srv.ID, sess.clientID))
+	// #27: 文件名只用内部随机串，任何客户端自报字段都不再参与路径拼接（防 "../" 穿越写宿主机 .toml）。
+	cfgPath := filepath.Join(rs.runtimeDir, fmt.Sprintf("%s%s.toml", bridgeConfigPrefix, randomHex(8)))
 	if err := os.WriteFile(cfgPath, []byte(tb.String()), 0o600); err != nil {
 		return 0, err
 	}
@@ -638,7 +842,7 @@ func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteC
 	cmd.Env = append(os.Environ(), env...)
 	childprocess.Configure(cmd)
 	if err := cmd.Start(); err != nil {
-		_ = os.Remove(cfgPath)
+		removeBridgeConfig(cfgPath)
 		return 0, fmt.Errorf("启动远控桥接进程失败: %w", err)
 	}
 
@@ -664,7 +868,7 @@ func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteC
 	for time.Now().Before(deadline) {
 		select {
 		case <-done:
-			_ = os.Remove(cfgPath)
+			removeBridgeConfig(cfgPath)
 			return 0, errors.New("远控桥接握手失败，请检查客户端实例是否在线")
 		default:
 		}
@@ -693,9 +897,7 @@ func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteC
 	if existing, ok := rs.bridges[key]; ok && existing != nil {
 		select {
 		case <-existing.done:
-			if existing.cfgPath != "" {
-				_ = os.Remove(existing.cfgPath)
-			}
+			removeBridgeConfig(existing.cfgPath)
 		default:
 			if existing.ctrlProxy == sess.ctrlProxyName && existing.ctrlSecret == sess.ctrlSecret {
 				existing.lastUsed = time.Now()
@@ -712,8 +914,8 @@ func (rs *RuntimeSupervisor) ensureVisitorBridge(srv ServerProfile, sess remoteC
 	return bindPort, nil
 }
 
-func (rs *RuntimeSupervisor) doRemoteClientJSON(ctx context.Context, serverID, clientID, method, subPath string, reqBody any, out any) (*remoteClientSession, error) {
-	baseURL, sess, err := rs.resolveRemoteAgentEndpoint(serverID, clientID)
+func (rs *RuntimeSupervisor) doRemoteClientJSON(ctx context.Context, serverID, clientID, runID, method, subPath string, reqBody any, out any) (*remoteClientSession, error) {
+	baseURL, sess, err := rs.resolveRemoteAgentEndpoint(serverID, clientID, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +930,8 @@ func (rs *RuntimeSupervisor) doRemoteClientJSON(ctx context.Context, serverID, c
 	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 
-	fullURL := fmt.Sprintf("%s/internal/client-agent/%s/%s", baseURL, clientID, subPath)
+	// 路径段用会话里已过白名单校验的 clientID，不接受调用方随手拼的字符串。
+	fullURL := fmt.Sprintf("%s/internal/client-agent/%s/%s", baseURL, sess.clientID, subPath)
 	req, err := http.NewRequestWithContext(reqCtx, method, fullURL, bodyReader)
 	if err != nil {
 		return nil, err
@@ -766,15 +969,24 @@ func (rs *RuntimeSupervisor) doRemoteClientJSON(ctx context.Context, serverID, c
 	return sess, nil
 }
 
+// optionalRemoteRunID 取可选的 runId 实参（#28）：不传=按 clientID 兼容路由；传了=精确路由到该条 frp 连接。
+func optionalRemoteRunID(runIDs []string) string {
+	if len(runIDs) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(runIDs[0])
+}
+
 // FetchRemoteClient retrieves the live ClientProfile, runtime status, generated TOML, and logs of a connected frpc instance.
-func (rs *RuntimeSupervisor) FetchRemoteClient(ctx context.Context, serverID, clientID string) (RemoteClientSnapshot, error) {
+// 可选 runIDs[0] 用于同 clientID 多实例时精确路由。
+func (rs *RuntimeSupervisor) FetchRemoteClient(ctx context.Context, serverID, clientID string, runIDs ...string) (RemoteClientSnapshot, error) {
 	var raw struct {
 		Profile ClientProfile      `json:"profile"`
 		Runtime ProcessRuntimeView `json:"runtime"`
 		TOML    string             `json:"toml"`
 		Logs    []string           `json:"logs"`
 	}
-	sess, err := rs.doRemoteClientJSON(ctx, serverID, clientID, http.MethodGet, "snapshot", nil, &raw)
+	sess, err := rs.doRemoteClientJSON(ctx, serverID, clientID, optionalRemoteRunID(runIDs), http.MethodGet, "snapshot", nil, &raw)
 	if err != nil {
 		return RemoteClientSnapshot{}, err
 	}
@@ -805,12 +1017,12 @@ func (rs *RuntimeSupervisor) FetchRemoteClient(ctx context.Context, serverID, cl
 }
 
 // SaveRemoteClient pushes a structured ClientProfile update over the active connection and hot-reloads the remote frpc instance.
-func (rs *RuntimeSupervisor) SaveRemoteClient(ctx context.Context, serverID, clientID string, profile ClientProfile, allowUpstreamChange bool) (ClientProfile, string, error) {
+func (rs *RuntimeSupervisor) SaveRemoteClient(ctx context.Context, serverID, clientID string, profile ClientProfile, allowUpstreamChange bool, runIDs ...string) (ClientProfile, string, error) {
 	var out struct {
 		Profile ClientProfile `json:"profile"`
 		TOML    string        `json:"toml"`
 	}
-	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, http.MethodPost, "save", map[string]any{
+	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, optionalRemoteRunID(runIDs), http.MethodPost, "save", map[string]any{
 		"profile":             profile,
 		"allowUpstreamChange": allowUpstreamChange,
 	}, &out)
@@ -821,12 +1033,12 @@ func (rs *RuntimeSupervisor) SaveRemoteClient(ctx context.Context, serverID, cli
 }
 
 // SaveRemoteClientTOML pushes edited raw frpc.toml code over the active connection, parses it on the remote client, and hot-reloads.
-func (rs *RuntimeSupervisor) SaveRemoteClientTOML(ctx context.Context, serverID, clientID, rawTOML string, allowUpstreamChange bool) (ClientProfile, string, error) {
+func (rs *RuntimeSupervisor) SaveRemoteClientTOML(ctx context.Context, serverID, clientID, rawTOML string, allowUpstreamChange bool, runIDs ...string) (ClientProfile, string, error) {
 	var out struct {
 		Profile ClientProfile `json:"profile"`
 		TOML    string        `json:"toml"`
 	}
-	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, http.MethodPost, "save-toml", map[string]any{
+	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, optionalRemoteRunID(runIDs), http.MethodPost, "save-toml", map[string]any{
 		"toml":                rawTOML,
 		"allowUpstreamChange": allowUpstreamChange,
 	}, &out)
@@ -837,8 +1049,8 @@ func (rs *RuntimeSupervisor) SaveRemoteClientTOML(ctx context.Context, serverID,
 }
 
 // ReloadRemoteClient triggers a zero-downtime hot reload on a connected remote frpc instance.
-func (rs *RuntimeSupervisor) ReloadRemoteClient(ctx context.Context, serverID, clientID string) error {
-	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, http.MethodPost, "reload", map[string]any{}, nil)
+func (rs *RuntimeSupervisor) ReloadRemoteClient(ctx context.Context, serverID, clientID string, runIDs ...string) error {
+	_, err := rs.doRemoteClientJSON(ctx, serverID, clientID, optionalRemoteRunID(runIDs), http.MethodPost, "reload", map[string]any{}, nil)
 	return err
 }
 
@@ -873,8 +1085,14 @@ func (rs *RuntimeSupervisor) OrchestrateRemoteP2P(ctx context.Context, req P2PPa
 		visitorUser string
 	)
 
+	// #32: P2P 必须两个实例。选成同一个实例时第二次保存会用下发前的旧快照覆盖刚写好的被访问端隧道，
+	// 接口还回成功，静默丢失配置；这里直接拒绝。
+	if hasHost && hasVisitor && strings.TrimSpace(req.HostClientID) == strings.TrimSpace(req.VisitorClientID) {
+		return nil, errors.New("被访问端与访问端不能是同一个实例")
+	}
+
 	if hasHost {
-		snap, err := rs.FetchRemoteClient(ctx, req.ServerID, req.HostClientID)
+		snap, err := rs.FetchRemoteClient(ctx, req.ServerID, req.HostClientID, req.HostRunID)
 		if err != nil {
 			return nil, fmt.Errorf("读取被访问端 (%s) 配置失败: %w", req.HostClientID, err)
 		}
@@ -891,7 +1109,7 @@ func (rs *RuntimeSupervisor) OrchestrateRemoteP2P(ctx context.Context, req P2PPa
 	}
 
 	if hasVisitor {
-		vSnap, err := rs.FetchRemoteClient(ctx, req.ServerID, req.VisitorClientID)
+		vSnap, err := rs.FetchRemoteClient(ctx, req.ServerID, req.VisitorClientID, req.VisitorRunID)
 		if err != nil {
 			return nil, fmt.Errorf("读取访问发起端 (%s) 配置失败: %w", req.VisitorClientID, err)
 		}
@@ -948,7 +1166,7 @@ func (rs *RuntimeSupervisor) OrchestrateRemoteP2P(ctx context.Context, req P2PPa
 				Note:           "XTCP 打洞回退保底通道",
 			})
 		}
-		if _, _, err := rs.SaveRemoteClient(ctx, req.ServerID, req.HostClientID, hostProf, false); err != nil {
+		if _, _, err := rs.SaveRemoteClient(ctx, req.ServerID, req.HostClientID, hostProf, false, req.HostRunID); err != nil {
 			return nil, fmt.Errorf("下发被访问端 (%s) P2P 配置失败: %w", req.HostClientID, err)
 		}
 		hostApplied = true
@@ -1002,10 +1220,10 @@ func (rs *RuntimeSupervisor) OrchestrateRemoteP2P(ctx context.Context, req P2PPa
 			upsertTunnelRule(&vProf.Tunnels, *fallbackVisitor)
 		}
 		upsertTunnelRule(&vProf.Tunnels, visitorRule)
-		if _, _, err := rs.SaveRemoteClient(ctx, req.ServerID, req.VisitorClientID, vProf, false); err != nil {
+		if _, _, err := rs.SaveRemoteClient(ctx, req.ServerID, req.VisitorClientID, vProf, false, req.VisitorRunID); err != nil {
 			// F18: Automatically rollback step-1 host changes so half-configured rules are never left behind!
 			if hostApplied {
-				_, _, rbErr := rs.SaveRemoteClient(ctx, req.ServerID, req.HostClientID, origHost, false)
+				_, _, rbErr := rs.SaveRemoteClient(ctx, req.ServerID, req.HostClientID, origHost, false, req.HostRunID)
 				if rbErr != nil {
 					return nil, fmt.Errorf("下发访问发起端失败 (%v)，且回滚被访问端失败 (%v)", err, rbErr)
 				}
@@ -1024,6 +1242,7 @@ func (rs *RuntimeSupervisor) OrchestrateRemoteP2P(ctx context.Context, req P2PPa
 	if fallbackVisitor != nil {
 		sampleCli.Tunnels = append([]TunnelRule{*fallbackVisitor}, sampleCli.Tunnels...)
 	}
+	// 这里的密钥是本接口刚生成/入参携带的配对密钥，同一响应里已明文回传，故不清零以便直接粘贴使用。
 	visitorPreview := RenderClientTOML(sampleCli, ClientRuntimeInjections{Preview: true, MaskSecrets: false})
 	idx := strings.Index(visitorPreview.TOML, "[[visitors]]")
 	visitorSnippet := visitorPreview.TOML
@@ -1107,4 +1326,6 @@ func (rs *RuntimeSupervisor) reapStaleBridges() {
 	for _, b := range victim {
 		terminateVisitorBridge(b)
 	}
+	// #33: 同一轮轮询顺手淘汰失效的远控会话，避免历史/伪造条目长期占面板。
+	rs.reapStaleRemoteSessions()
 }
