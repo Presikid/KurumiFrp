@@ -58,11 +58,24 @@ jobs:
             $unformatted
             exit 1
           }
-      - name: Vet, Test & Build Check
+      - name: Vet, Test & Build Check (Linux)
+        if: runner.os == 'Linux'
         run: |
           go vet ./...
           go test -v -race ./...
           go build -o kurumi-check ./cmd/kurumi
+      - name: Vet, Test & Build Check (Windows)
+        # Windows runner 偶发慢盘/杀软扫描会把 -race 全量测试拖到默认 10m 超时，显式放宽到 15m（#60）。
+        # pwsh 不会因中间命令非零退出而失败，所以每步都显式检查 $LASTEXITCODE，避免 vet 失败被 test/build 掩盖。
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -v -race -timeout 15m ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -o kurumi-check.exe ./cmd/kurumi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   package-smoke:
     name: Package Scripts & Docker Smoke
