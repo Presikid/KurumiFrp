@@ -1,7 +1,7 @@
 """Build portable multi-arch Linux tar.gz archives bundling official frpc + frps."""
+import gzip
 import io
 import os
-import re
 from pathlib import Path
 import subprocess
 import sys
@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundled_frp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-if not re.fullmatch(r'(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})', VERSION):
-    raise ValueError(f'invalid three-segment SemVer (expected MAJOR.MINOR.PATCH): {VERSION}')
+# VERSION 与 internal/version/version.go 的 Current 不一致时直接退出，避免打出版本错位的安装包。
+VERSION = bundled_frp.app_version(ROOT)
+# 归档内文件时间戳固定为 0（SOURCE_DATE_EPOCH 语义），配合 gzip mtime=0 保证字节级可复现（#55）。
+SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '0'))
 OUT = ROOT / 'dist-native'
 
 TARGETS = {
@@ -35,8 +36,21 @@ def add_bytes(tar, name, data, mode):
     info = tarfile.TarInfo(name)
     info.size = len(data)
     info.mode = mode
-    info.mtime = 0
+    # 固定属主/时间戳，归档内容只由输入二进制与 README 决定（#55）。
+    info.mtime = SOURCE_DATE_EPOCH
+    info.uid = info.gid = 0
+    info.uname = info.gname = 'root'
     tar.addfile(info, io.BytesIO(data))
+
+
+def write_archive(out_archive, entries):
+    entries = sorted(entries, key=lambda item: item[0])
+    # gzip 头默认写入当前时间，这里固定 mtime=0，否则同一份输入每次打包 SHA-256 都不同。
+    with open(out_archive, 'wb') as raw:
+        with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode='w') as tar:
+                for name, data, mode in entries:
+                    add_bytes(tar, name, data, mode)
 
 
 def main():
@@ -66,12 +80,14 @@ def main():
             bundled_frp.prepare(frp_plat, bdir)
 
             out_archive = OUT / f'KurumiFRP-{VERSION}-linux-{name}.tar.gz'
-            with tarfile.open(out_archive, 'w:gz') as tar:
-                add_bytes(tar, 'kurumifrp', binary.read_bytes(), 0o755)
-                add_bytes(tar, 'README.md', readme_bytes, 0o644)
-                for item in sorted(bdir.iterdir()):
-                    mode = 0o644 if item.name in ('LICENSE', 'manifest.json') else 0o755
-                    add_bytes(tar, f'bundled/{item.name}', item.read_bytes(), mode)
+            entries = [
+                ('kurumifrp', binary.read_bytes(), 0o755),
+                ('README.md', readme_bytes, 0o644),
+            ]
+            for item in sorted(bdir.iterdir()):
+                mode = 0o644 if item.name in ('LICENSE', 'manifest.json') else 0o755
+                entries.append((f'bundled/{item.name}', item.read_bytes(), mode))
+            write_archive(out_archive, entries)
             print(f'Built {out_archive.name}', flush=True)
 
 

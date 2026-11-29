@@ -1,4 +1,7 @@
 # Lifecycle helper functions embedded into DEB/RPM maintainer scripts.
+# purge_all 只由 DEB 的 `apt purge`（postrm purge）调用：RPM 的 `dnf remove` 与 DEB 的
+# `apt remove` 语义对齐，只 cleanup_unit，保留 /opt/kurumifrp/data（#51）。
+# 需要彻底清理时请显式执行：kurumifrp -native-maintenance purge -install-dir /opt/kurumifrp
 ROOT="/opt/kurumifrp"
 DATA_DIR="/opt/kurumifrp/data"
 
