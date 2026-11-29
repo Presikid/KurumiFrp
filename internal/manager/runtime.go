@@ -381,6 +381,11 @@ func (rs *RuntimeSupervisor) HotSwapBinaries(swapFn func() error, rollback ...fu
 	}
 
 	if err := swapFn(); err != nil {
+		// 换核失败必须先回滚再重启（#34③）：updater 的 swapFn 内部已自行回滚，二者叠加是幂等的；
+		// 回滚失败也不能拦住重启，至少把实例重新拉起来，错误照常返回给调用方。
+		if len(rollback) > 0 && rollback[0] != nil {
+			_ = rollback[0]()
+		}
 		restarted, _ := rs.restoreSelectedInstances(doc, activeIDs)
 		return restarted, err
 	}

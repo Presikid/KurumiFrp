@@ -3,6 +3,7 @@ package manager
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -395,4 +397,27 @@ func v010URLPort(t *testing.T, rawURL string) int {
 		t.Fatalf("atoi %q: %v", portStr, err)
 	}
 	return port
+}
+
+// #34③：换核（swapFn）失败时必须先回滚再重启，回滚是幂等的可以叠加。
+func TestV010HotSwapRollsBackWhenSwapFails(t *testing.T) {
+	rt := newV010Runtime(t)
+
+	var rollbackCalls int32
+	restarted, err := rt.HotSwapBinaries(
+		func() error { return errors.New("模拟换核失败") },
+		func() error {
+			atomic.AddInt32(&rollbackCalls, 1)
+			return nil
+		},
+	)
+	if err == nil {
+		t.Fatal("swapFn 失败必须把错误返回给调用方")
+	}
+	if got := atomic.LoadInt32(&rollbackCalls); got != 1 {
+		t.Fatalf("swap 失败分支必须先调用 rollback，实际调用 %d 次", got)
+	}
+	if restarted != 0 {
+		t.Fatalf("没有运行中的实例时不应报告已重启数量，实际 %d", restarted)
+	}
 }
