@@ -443,7 +443,7 @@ func (u *UpdateManager) ApplyFRPUpdate(ctx context.Context, proxyOverride *strin
 		return LocateBinaries(u.dataDir), 0, errFRPUpToDate
 	}
 	if !st.CanAutoUpdate || st.AssetURL == "" || st.sha256 == "" || rel == nil {
-		return CoreBinaryInfo{}, 0, errors.New("当前系统架构暂不支持自动拉取上游 FRP 二进制包或缺少校验摘要")
+		return CoreBinaryInfo{}, 0, errors.New("当前系统架构暂不支持自动拉取上游 FRP 二进制包，或官方校验清单中缺少该架构的合法 SHA-256 摘要")
 	}
 
 	// 先落 data/updates/<name>.part 并支持断点续传：关页面/刷新中断后重试不必从 0 开始（#37）

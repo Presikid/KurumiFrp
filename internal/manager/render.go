@@ -31,7 +31,7 @@ type ServerRuntimeInjections struct {
 	AdminUser      string
 	AdminPass      string
 	KurumiCallback string // e.g. "127.0.0.1:9000"
-	PluginPath     string // e.g. "/internal/frps-plugin/srv-xxx?token=..."
+	PluginPath     string // e.g. "/internal/frps-plugin/<srvID>/<randomSecret>"（REST 路径段，不再用查询串）
 }
 
 // ClientRuntimeInjections carries internal loopback Admin API & Remote-Control tunnel parameters injected when launching official frpc.

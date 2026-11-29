@@ -281,6 +281,12 @@ func (a *App) initStaticAssets(subFS fs.FS) error {
 		if err != nil {
 			return fmt.Errorf("读取内嵌资源 %s 失败: %w", ta.path, err)
 		}
+		// app.js / style.css 用一年期 immutable，但它们的 URL 不带哈希：
+		// 升级后必须换 URL 才不会被旧缓存锁住，所以在 index.html 里给这两处引用带上版本号。
+		if ta.path == "index.html" && version.Current != "" {
+			raw = bytes.ReplaceAll(raw, []byte(`href="style.css"`), []byte(`href="style.css?v=`+version.Current+`"`))
+			raw = bytes.ReplaceAll(raw, []byte(`src="app.js"`), []byte(`src="app.js?v=`+version.Current+`"`))
+		}
 		var gz bytes.Buffer
 		zw, err := gzip.NewWriterLevel(&gz, gzip.BestSpeed)
 		if err != nil {
