@@ -4911,10 +4911,10 @@
         <div class="yc-side-heading"><span>应用与画廊目录</span></div>
         <div class="yc-dir-list">
           ${[
-            ["schemes", "s_30.webp", "01 · 多配置方案管理", "独立 JSON 配置方案与导入导出"],
-            ["updates", "s_32.webp", "02 · 原画包与核心热更新", "GitHub 原画拉取 · FRP & 本体升级"],
-            ["gallery", "s_19.webp", "03 · 约战 4K 与动图画廊", "39 项精选 + 6 段动图 + 经典馆藏"],
-            ["security", "s_33.webp", "04 · 面板端口与账户安全", "服务端口修改 · 四项改密 · 后台控制"]
+            ["schemes", "s_30.webp", "01 · 配置方案", "独立 JSON 配置方案与导入导出"],
+            ["updates", "s_32.webp", "02 · 素材与更新", "原画素材拉取 · FRP 核心与本体升级"],
+            ["gallery", "s_19.webp", "03 · 插画与动图", "39 项精选插画 + 6 段动图"],
+            ["security", "s_33.webp", "04 · 端口与账户", "面板端口修改 · 四项改密 · 后台控制"]
           ]
             .map(
               ([k, img, t, s]) => `
