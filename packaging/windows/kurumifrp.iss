@@ -9,6 +9,10 @@
 #endif
 
 [Setup]
+; 支持矩阵：Windows 10（x64 / arm64）、Windows 11、Windows Server 2016 及以上。
+; 二进制由 Go 1.23 构建，Go 官方运行时自 1.21 起已不再支持 Windows 7 SP1 / 8.1，
+; 因此 MinVersion 必须为 10.0（原 6.1sp1 会让安装程序在 Win7 上放行、随后进程直接起不来）；
+; 如需进一步收紧到 Windows Server 2019，可改为 10.0.17763。
 AppId=io.github.Presikid.KurumiFRP
 AppName=KurumiFRP
 AppVersion={#AppVersion}
@@ -21,7 +25,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible or arm64
 ArchitecturesInstallIn64BitMode=x64compatible or arm64
-MinVersion=6.1sp1
+MinVersion=10.0
 WizardStyle=modern
 WizardImageFile=wizard.bmp
 WizardSmallImageFile=wizard-small.bmp
