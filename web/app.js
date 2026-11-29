@@ -1,7 +1,7 @@
 /* ==========================================================================
    KurumiFrp v0.9.4 Frontend Application (Vanilla ES2022, Zero External Deps)
    - Strict Pre-Login Authentication Gate
-   - Yuimi-Chaya Layout: Kisara Full-Bleed Stage + WORKS/BLOG Editorial Grid
+   - Full-Bleed Home Stage + Editorial Workspace Grid
    - 100% Native Official fatedier/frp v1 UI Controls + Live Bidirectional TOML
    - Connection-Based frps -> frpc Remote Control & XTCP/STCP P2P Orchestrator
    ========================================================================== */
@@ -11,42 +11,42 @@
   // Strictly only the 35 user-approved Kurumi illustrations (25 rejected IDs excluded)
   // 39 Curated Sunburst 2.6 Masterpieces & 12-Frame Seamless Animated Loops (65 total archived in assets/material/sunburst_dal/)
   const SUNBURST_ASSETS = [
-    { id: "s01", key: "s_01", pack: "sunburst", cat: "16:9", src: "assets/s_01.webp", title: "古典藏书阁斜阳", role: "登录首屏 / 主舞台轮播" },
-    { id: "s02", key: "s_02", pack: "sunburst", cat: "16:9", src: "assets/s_02.webp", title: "放学空教室夕照", role: "主舞台轮播 · 来禅制服" },
-    { id: "s03", key: "s_03", pack: "sunburst", cat: "16:9", src: "assets/s_03.webp", title: "红丝绒歌剧包厢", role: "主舞台轮播 · 神威灵装" },
-    { id: "s04", key: "s_04", pack: "sunburst", cat: "16:9", src: "assets/s_04.webp", title: "猫咖午后阳光", role: "主舞台轮播 · 狂三与猫" },
-    { id: "s05", key: "s_05", pack: "sunburst", cat: "16:9", src: "assets/s_05.webp", title: "月夜天台栏杆", role: "主舞台轮播 · 满月夜色" },
-    { id: "s06", key: "s_06", pack: "sunburst", cat: "16:9", src: "assets/s_06.webp", title: "银河铁道站台", role: "主舞台轮播 · 暮色海站" },
-    { id: "s07", key: "s_07", pack: "sunburst", cat: "16:9", src: "assets/s_07.webp", title: "烛影西洋棋局", role: "主舞台轮播 · 烛光对弈" },
-    { id: "s08", key: "s_08", pack: "sunburst", cat: "16:9", src: "assets/s_08.webp", title: "天台烟花绽放", role: "主舞台轮播 · 夏祭振袖" },
-    { id: "s09", key: "s_09", pack: "sunburst", cat: "16:9", src: "assets/s_09.webp", title: "水晶吊灯舞厅", role: "主舞台轮播 · 月白礼服" },
-    { id: "s10", key: "s_10", pack: "sunburst", cat: "16:9", src: "assets/s_10.webp", title: "双姝黄昏祭典", role: "主舞台轮播 · 狂三与十香" },
-    { id: "s11", key: "s_11", pack: "sunburst", cat: "16:9", src: "assets/s_11.webp", title: "天宫市樱道暮色", role: "主舞台轮播 · 夜刀神十香" },
-    { id: "s12", key: "s_12", pack: "sunburst", cat: "16:9", src: "assets/s_12.webp", title: "白羽晴空露台", role: "主舞台轮播 · 鸢一折纸" },
+    { id: "s01", key: "s_01", pack: "sunburst", cat: "16:9", src: "assets/s_01.webp", title: "古典藏书阁斜阳", role: "登录页 / 总览轮播" },
+    { id: "s02", key: "s_02", pack: "sunburst", cat: "16:9", src: "assets/s_02.webp", title: "放学空教室夕照", role: "总览轮播 · 来禅制服" },
+    { id: "s03", key: "s_03", pack: "sunburst", cat: "16:9", src: "assets/s_03.webp", title: "红丝绒歌剧包厢", role: "总览轮播 · 神威灵装" },
+    { id: "s04", key: "s_04", pack: "sunburst", cat: "16:9", src: "assets/s_04.webp", title: "猫咖午后阳光", role: "总览轮播 · 狂三与猫" },
+    { id: "s05", key: "s_05", pack: "sunburst", cat: "16:9", src: "assets/s_05.webp", title: "月夜天台栏杆", role: "总览轮播 · 满月夜色" },
+    { id: "s06", key: "s_06", pack: "sunburst", cat: "16:9", src: "assets/s_06.webp", title: "银河铁道站台", role: "总览轮播 · 暮色海站" },
+    { id: "s07", key: "s_07", pack: "sunburst", cat: "16:9", src: "assets/s_07.webp", title: "烛影西洋棋局", role: "总览轮播 · 烛光对弈" },
+    { id: "s08", key: "s_08", pack: "sunburst", cat: "16:9", src: "assets/s_08.webp", title: "天台烟花绽放", role: "总览轮播 · 夏祭振袖" },
+    { id: "s09", key: "s_09", pack: "sunburst", cat: "16:9", src: "assets/s_09.webp", title: "水晶吊灯舞厅", role: "总览轮播 · 月白礼服" },
+    { id: "s10", key: "s_10", pack: "sunburst", cat: "16:9", src: "assets/s_10.webp", title: "双姝黄昏祭典", role: "总览轮播 · 狂三与十香" },
+    { id: "s11", key: "s_11", pack: "sunburst", cat: "16:9", src: "assets/s_11.webp", title: "天宫市樱道暮色", role: "总览轮播 · 夜刀神十香" },
+    { id: "s12", key: "s_12", pack: "sunburst", cat: "16:9", src: "assets/s_12.webp", title: "白羽晴空露台", role: "总览轮播 · 鸢一折纸" },
     { id: "s13", key: "s_13", pack: "sunburst", cat: "banner", src: "assets/s_13.webp", title: "雪夜街角暖灯", role: "FRPS 服务端板块顶栏横幅" },
     { id: "s14", key: "s_14", pack: "sunburst", cat: "banner", src: "assets/s_14.webp", title: "黄昏天台远眺", role: "FRPC 客户端板块顶栏横幅" },
     { id: "s15", key: "s_15", pack: "sunburst", cat: "banner", src: "assets/s_15.webp", title: "星桥双姝组网", role: "跨实例远控与 P2P 板块顶栏横幅" },
-    { id: "s16", key: "s_16", pack: "sunburst", cat: "banner", src: "assets/s_16.webp", title: "晴空海岸公路", role: "应用控制与画廊板块顶栏横幅" },
-    { id: "s17", key: "s_17", pack: "sunburst", cat: "3:4", src: "assets/s_17.webp", title: "丝带编发清晨", role: "实例与隧道立绘卡" },
-    { id: "s18", key: "s_18", pack: "sunburst", cat: "3:4", src: "assets/s_18.webp", title: "冬日红围巾", role: "实例与隧道立绘卡" },
-    { id: "s19", key: "s_19", pack: "sunburst", cat: "3:4", src: "assets/s_19.webp", title: "暖阳猫耳发箍", role: "实例与隧道立绘卡" },
-    { id: "s20", key: "s_20", pack: "sunburst", cat: "3:4", src: "assets/s_20.webp", title: "琉璃灯下品茗", role: "实例与隧道立绘卡" },
-    { id: "s21", key: "s_21", pack: "sunburst", cat: "3:4", src: "assets/s_21.webp", title: "丝绒舞台谢幕", role: "实例与隧道立绘卡" },
-    { id: "s22", key: "s_22", pack: "sunburst", cat: "3:4", src: "assets/s_22.webp", title: "美术馆画框旁", role: "实例与隧道立绘卡" },
-    { id: "s23", key: "s_23", pack: "sunburst", cat: "3:4", src: "assets/s_23.webp", title: "雨后彩虹天台", role: "实例与隧道立绘卡" },
-    { id: "s24", key: "s_24", pack: "sunburst", cat: "3:4", src: "assets/s_24.webp", title: "甜品店下午茶", role: "双人同框立绘卡" },
-    { id: "s25", key: "s_25", pack: "sunburst", cat: "3:4", src: "assets/s_25.webp", title: "夜刀神十香·星夜礼服", role: "精灵精选立绘卡" },
-    { id: "s26", key: "s_26", pack: "sunburst", cat: "3:4", src: "assets/s_26.webp", title: "鸢一折纸·冬雪白衣", role: "精灵精选立绘卡" },
-    { id: "s27", key: "s_27", pack: "sunburst", cat: "3:4", src: "assets/s_27.webp", title: "四糸乃·雨滴绣球花", role: "精灵精选立绘卡" },
-    { id: "s28", key: "s_28", pack: "sunburst", cat: "1:1", src: "assets/s_28.webp", title: "Q版狂三 · 歪头空列表提示", role: "空列表状态透明立绘", sticker: true },
-    { id: "s29", key: "s_29", pack: "sunburst", cat: "1:1", src: "assets/s_29.webp", title: "Q版狂三 · 提灯链路巡检", role: "远控拓扑巡检透明立绘", sticker: true },
-    { id: "s30", key: "s_30", pack: "sunburst", cat: "1:1", src: "assets/s_30.webp", title: "Q版狂三 · 敲键盘配置维护", role: "TOML 与方案透明立绘", sticker: true },
-    { id: "s31", key: "s_31", pack: "sunburst", cat: "1:1", src: "assets/s_31.webp", title: "Q版狂三 · 连接就绪 OK", role: "登录卡片与在线透明立绘", sticker: true },
-    { id: "s32", key: "s_32", pack: "sunburst", cat: "1:1", src: "assets/s_32.webp", title: "Q版狂三 · 版本与原画礼盒", role: "热更新与原画包透明立绘", sticker: true },
-    { id: "s33", key: "s_33", pack: "sunburst", cat: "1:1", src: "assets/s_33.webp", title: "Q版狂三 · 蕾丝伞安全守护", role: "账户与端口安全透明立绘", sticker: true },
-    { id: "s34", key: "s_34", pack: "sunburst", cat: "gif", src: "assets/s_34.webp", title: "动态主视觉 · 星宫六喰星海漂浮", role: "主舞台动态壁纸 / 画廊 GIF", animated: true },
-    { id: "s35", key: "s_35", pack: "sunburst", cat: "gif", src: "assets/s_35.webp", title: "动态主视觉 · 崇宫澪花海微风", role: "主舞台动态壁纸 / 画廊 GIF", animated: true },
-    { id: "s36", key: "s_36", pack: "sunburst", cat: "gif", src: "assets/s_36.webp", title: "动态Q版 · 狂三品红茶待机", role: "登录页 / 主舞台胶囊动态伴侣", animated: true },
+    { id: "s16", key: "s_16", pack: "sunburst", cat: "banner", src: "assets/s_16.webp", title: "晴空海岸公路", role: "应用与素材板块顶栏横幅" },
+    { id: "s17", key: "s_17", pack: "sunburst", cat: "3:4", src: "assets/s_17.webp", title: "丝带编发清晨", role: "实例与隧道配图" },
+    { id: "s18", key: "s_18", pack: "sunburst", cat: "3:4", src: "assets/s_18.webp", title: "冬日红围巾", role: "实例与隧道配图" },
+    { id: "s19", key: "s_19", pack: "sunburst", cat: "3:4", src: "assets/s_19.webp", title: "暖阳猫耳发箍", role: "实例与隧道配图" },
+    { id: "s20", key: "s_20", pack: "sunburst", cat: "3:4", src: "assets/s_20.webp", title: "琉璃灯下品茗", role: "实例与隧道配图" },
+    { id: "s21", key: "s_21", pack: "sunburst", cat: "3:4", src: "assets/s_21.webp", title: "丝绒舞台谢幕", role: "实例与隧道配图" },
+    { id: "s22", key: "s_22", pack: "sunburst", cat: "3:4", src: "assets/s_22.webp", title: "美术馆画框旁", role: "实例与隧道配图" },
+    { id: "s23", key: "s_23", pack: "sunburst", cat: "3:4", src: "assets/s_23.webp", title: "雨后彩虹天台", role: "实例与隧道配图" },
+    { id: "s24", key: "s_24", pack: "sunburst", cat: "3:4", src: "assets/s_24.webp", title: "甜品店下午茶", role: "双人同框配图" },
+    { id: "s25", key: "s_25", pack: "sunburst", cat: "3:4", src: "assets/s_25.webp", title: "夜刀神十香·星夜礼服", role: "精选插画" },
+    { id: "s26", key: "s_26", pack: "sunburst", cat: "3:4", src: "assets/s_26.webp", title: "鸢一折纸·冬雪白衣", role: "精选插画" },
+    { id: "s27", key: "s_27", pack: "sunburst", cat: "3:4", src: "assets/s_27.webp", title: "四糸乃·雨滴绣球花", role: "精选插画" },
+    { id: "s28", key: "s_28", pack: "sunburst", cat: "1:1", src: "assets/s_28.webp", title: "Q版狂三 · 歪头空列表提示", role: "空列表状态插画", sticker: true },
+    { id: "s29", key: "s_29", pack: "sunburst", cat: "1:1", src: "assets/s_29.webp", title: "Q版狂三 · 提灯链路巡检", role: "远控拓扑巡检插画", sticker: true },
+    { id: "s30", key: "s_30", pack: "sunburst", cat: "1:1", src: "assets/s_30.webp", title: "Q版狂三 · 敲键盘配置维护", role: "TOML 与配置方案插画", sticker: true },
+    { id: "s31", key: "s_31", pack: "sunburst", cat: "1:1", src: "assets/s_31.webp", title: "Q版狂三 · 连接就绪 OK", role: "登录页与在线状态插画", sticker: true },
+    { id: "s32", key: "s_32", pack: "sunburst", cat: "1:1", src: "assets/s_32.webp", title: "Q版狂三 · 版本与原画礼盒", role: "热更新与原画包插画", sticker: true },
+    { id: "s33", key: "s_33", pack: "sunburst", cat: "1:1", src: "assets/s_33.webp", title: "Q版狂三 · 蕾丝伞安全守护", role: "账户与端口安全插画", sticker: true },
+    { id: "s34", key: "s_34", pack: "sunburst", cat: "gif", src: "assets/s_34.webp", title: "动态主视觉 · 星宫六喰星海漂浮", role: "总览动态背景 / 画廊 GIF", animated: true },
+    { id: "s35", key: "s_35", pack: "sunburst", cat: "gif", src: "assets/s_35.webp", title: "动态主视觉 · 崇宫澪花海微风", role: "总览动态背景 / 画廊 GIF", animated: true },
+    { id: "s36", key: "s_36", pack: "sunburst", cat: "gif", src: "assets/s_36.webp", title: "动态Q版 · 狂三品红茶待机", role: "登录页 / 总览胶囊动图", animated: true },
     { id: "s37", key: "s_37", pack: "sunburst", cat: "gif", src: "assets/s_37.webp", title: "动态Q版 · 狂三撸黑猫健康在线", role: "服务端/客户端在线状态动图", animated: true },
     { id: "s38", key: "s_38", pack: "sunburst", cat: "gif", src: "assets/s_38.webp", title: "动态Q版 · 狂三敲键盘同步配置", role: "双向 TOML 编辑器与原画拉取动图", animated: true },
     { id: "s39", key: "s_39", pack: "sunburst", cat: "gif", src: "assets/s_39.webp", title: "动态Q版 · 狂三歪头等待接入", role: "远控拓扑与空隧道等待动图", animated: true }
@@ -359,7 +359,7 @@
     if (!hasUnsavedChanges()) return true;
     return askConfirm(
       "放弃未保存的修改",
-      `当前${draftableViewLabel()}实例存在尚未保存的表单或 TOML 修改。${
+      `${draftableViewLabel()}实例存在尚未保存的表单或 TOML 修改。${
         actionLabel ? "继续" + actionLabel + "会丢弃这些修改。" : "继续操作会丢弃这些修改。"
       }建议先回到该视图保存，再继续。`,
       "放弃并继续"
@@ -393,7 +393,7 @@
 
   function updateDocumentTitle() {
     const dirty = hasUnsavedChanges() || STATE.secDraftDirty;
-    document.title = (dirty ? "● " : "") + "KurumiFrp · 全量 FRP 控制台与跨实例远控中心";
+    document.title = (dirty ? "● " : "") + "KurumiFrp · FRP 服务端与客户端控制台";
     // 标题与顶栏「未保存」提示条始终同步，避免只在轮询时才出现
     const chip = $("kfrpDirtyChip");
     if (chip) chip.hidden = !dirty;
@@ -572,7 +572,7 @@
       document.execCommand("copy");
       if (cb) cb();
     } catch (_e) {
-      toast("复制失败，请手动选中复制", true);
+      toast("复制失败，请手动选中文本复制", true);
     }
     document.body.removeChild(ta);
   }
@@ -593,7 +593,7 @@
     try {
       resp = await fetch(path, options);
     } catch (netErr) {
-      throw new Error("网络请求失败（后端可能已停止或网络中断）：" + (netErr && netErr.message ? netErr.message : "未知错误"));
+      throw new Error("网络请求失败（后端可能已停止或网络已断开）：" + (netErr && netErr.message ? netErr.message : "未知错误"));
     }
     if (resp.status === 401 && path !== "/api/login" && path !== "/api/session") {
       enterLoginGate("登录会话已过期，请重新验证身份");
@@ -610,7 +610,7 @@
           ? String(data.error)
           : typeof data === "string" && data.trim()
             ? data.trim().slice(0, 400)
-            : "请求失败 (" + resp.status + " " + (resp.statusText || "") + ")";
+            : "请求失败（" + resp.status + " " + (resp.statusText || "") + "）";
       throw new Error(errMsg);
     }
     if (path === "/api/state") {
@@ -1254,7 +1254,7 @@
         enterLoginGate("");
       }
     } catch (err) {
-      enterLoginGate("连接本地服务失败: " + err.message);
+      enterLoginGate("连接本地服务失败：" + err.message);
     }
   }
 
@@ -1489,9 +1489,13 @@
     }
     // 体验重构 3：离开带未保存草稿的编辑器前给一次统一提示（草稿仍保留在 STATE 里）
     if (hasUnsavedChanges() && !options.skipGuard) {
+      const viewLabel =
+        options.label ||
+        { home: "总览", frps: "服务端", frpc: "客户端", topology: "远控与 P2P", system: "应用与画廊" }[viewName] ||
+        viewName;
       const ok = await askConfirm(
-        "当前有未保存的修改",
-        `「${options.label || viewName}」视图将打开，当前${draftableViewLabel()}实例的未保存修改会保留在草稿里，但不会自动写入。建议稍后回到该视图保存。`,
+        "有未保存的修改",
+        `切换到「${viewLabel}」后，${draftableViewLabel()}实例的修改仍会留在草稿里，但不会自动写入。建议先回到该视图保存，再切换。`,
         "仍然切换"
       );
       if (!ok) return false;
@@ -1564,9 +1568,9 @@
         (hd.progressFiles || 0) +
         " / " +
         (hd.progressTotal || 0) +
-        " 张 (" +
+        " 张（" +
         pct +
-        "%)" +
+        "%）" +
         (hd.currentAsset ? " · " + hd.currentAsset : "")
       : "";
     const textEl = document.getElementById("kfrpHdProgressText");
@@ -1576,7 +1580,7 @@
     const galleryEl = document.getElementById("kfrpGalleryProgressText");
     if (galleryEl && hd.downloading) {
       const gtext =
-        "正在从 GitHub 仓库拉取原画：" + (hd.progressFiles || 0) + " / " + (hd.progressTotal || 0) + " (" + pct + "%)" + (hd.currentAsset ? " · " + hd.currentAsset : "");
+        "正在从 GitHub 仓库拉取原画：" + (hd.progressFiles || 0) + " / " + (hd.progressTotal || 0) + "（" + pct + "%）" + (hd.currentAsset ? " · " + hd.currentAsset : "");
       if (galleryEl.textContent !== gtext) galleryEl.textContent = gtext;
     }
   }
@@ -1662,7 +1666,7 @@
     const o = opts || {};
     return `<div class="yc-card yc-empty-state kfrp-empty">
       ${o.sticker ? `<img src="${assetUrl("assets/" + o.sticker)}" alt="" class="yc-empty-sticker" loading="lazy" decoding="async" />` : ""}
-      <h4 class="kfrp-empty-title">${esc(o.title || "这里还是空的")}</h4>
+      <h4 class="kfrp-empty-title">${esc(o.title || "这里还没有内容")}</h4>
       <p class="kfrp-empty-desc">${esc(o.desc || "")}</p>
       ${o.actionId ? `<button type="button" class="yc-btn yc-btn-primary kfrp-empty-action" id="${esc(o.actionId)}">${esc(o.actionLabel || "立即开始")}</button>` : ""}
     </div>`;
@@ -1671,7 +1675,7 @@
   function errorStateHTML(message, retryId) {
     return `<div class="yc-card kfrp-error-state" role="alert">
       <div class="kfrp-error-title">加载失败</div>
-      <p class="kfrp-error-desc">${esc(message || "请求没有成功，可能是后端暂时不可用。")}</p>
+      <p class="kfrp-error-desc">${esc(message || "请求没有成功，可能是后端暂时不可用。请稍后重试。")}</p>
       <div class="kfrp-error-actions">
         ${retryId ? `<button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="${esc(retryId)}">重试</button>` : ""}
         <span class="kfrp-error-hint">若持续失败，请检查后端进程与浏览器网络面板。</span>
@@ -1800,13 +1804,13 @@
     let dirHTML = `
       <div class="yc-side-box">
         <div class="yc-side-heading">
-          <span>FRPS 服务端目录 (${STATE.servers.length})</span>
+          <span>FRPS 服务端目录（${STATE.servers.length}）</span>
           <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="sideAddSrvBtn">+ 新建</button>
         </div>
         <div class="yc-dir-list">`;
 
     if (STATE.servers.length === 0) {
-      dirHTML += `<div class="kfrp-side-empty">暂无服务端实例，点击右上「+ 新建」建立第一个 frps。</div>`;
+      dirHTML += `<div class="kfrp-side-empty">暂无服务端实例。点右上「+ 新建」创建第一个 frps 实例。</div>`;
     } else {
       STATE.servers.forEach((srv, idx) => {
         const rt = STATE.runtime[srv.id] || {};
@@ -1895,7 +1899,7 @@
           ? emptyStateHTML({
               sticker: "s_28.webp",
               title: "尚未创建本机 FRPS 服务端实例",
-              desc: "本机有公网 IP（如云服务器 A 或公司电脑 D）时，可在此建立 frps 实例等待客户端接入，并通过连接远控已接入的客户端。",
+              desc: "本机有公网 IP 时（如云服务器、公司出口主机），可以在这里创建 frps 实例等待客户端接入；接入后还能通过这条连接直接远控客户端。",
               actionId: "emptyCreateSrvBtn",
               actionLabel: "+ 立即创建第一个 FRPS 实例"
             })
@@ -1927,16 +1931,16 @@
               ${srv.autoStart ? `<span class="yc-tag yc-tag-pink">随软件自启</span>` : ""}
               ${STATE.serverDraftDirty ? `<span class="yc-tag yc-tag-warn">有未保存修改</span>` : ""}
             </div>
-            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="srvPickCoverBtn">更换卡片狂三立绘</button>
+            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="srvPickCoverBtn">更换实例卡插画</button>
           </div>
           <div class="yc-profile-kv-row">
-            <span>监听地址: <code>${esc(srv.bindAddr || "0.0.0.0")}:${esc(srv.bindPort || 7000)}</code></span>
+            <span>监听地址：<code>${esc(srv.bindAddr || "0.0.0.0")}:${esc(srv.bindPort || 7000)}</code></span>
             ${srv.vhostHTTPPort ? `<span>HTTP Vhost: <code>:${esc(srv.vhostHTTPPort)}</code></span>` : ""}
             ${srv.vhostHTTPSPort ? `<span>HTTPS Vhost: <code>:${esc(srv.vhostHTTPSPort)}</code></span>` : ""}
             ${srv.kcpBindPort ? `<span>KCP: <code>:${esc(srv.kcpBindPort)}</code></span>` : ""}
             ${srv.quicBindPort ? `<span>QUIC: <code>:${esc(srv.quicBindPort)}</code></span>` : ""}
-            <span>已接入可远控客户端: <strong>${(rt.remoteClients || []).length}</strong> 台</span>
-            <span>活跃映射连接: <strong>${(rt.connections || []).length}</strong> 条</span>
+            <span>已接入可远控客户端：<strong>${(rt.remoteClients || []).length}</strong> 台</span>
+            <span>活跃隧道连接：<strong>${(rt.connections || []).length}</strong> 条</span>
           </div>
           ${rt.lastError ? `<div class="yc-notice yc-notice-danger" style="margin:8px 0;">最近错误：${esc(rt.lastError)}</div>` : ""}
           <div class="yc-profile-actions">
@@ -1958,10 +1962,10 @@
           全量参数配置 ⇄ 实时双向 TOML
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "remotes")}" data-srv-tab="remotes">
-          已接入客户端远控 (${(rt.remoteClients || []).length})
+          已接入客户端远控（${(rt.remoteClients || []).length}）
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "conns")}" data-srv-tab="conns">
-          连接管控看板 · 限流/限速/限时/开关 (${(rt.connections || []).length})
+          连接管控看板 · 限流/限速/限时/开关（${(rt.connections || []).length}）
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.frpsSubTab, "logs")}" data-srv-tab="logs">
           实时运行日志
@@ -1986,7 +1990,7 @@
           try {
             if (STATE.serverDraftDirty) await saveCurrentServerDraft(true);
             await apiFetch("/api/servers/control", { method: "POST", body: { id: srv.id, action: b.dataset.srvCtrl } });
-            toast("已执行 FRPS 动作：" + srvCtrlLabel(b.dataset.srvCtrl));
+            toast("服务端已" + srvCtrlLabel(b.dataset.srvCtrl));
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -1997,7 +2001,7 @@
     main.querySelector("#srvQuickSaveBtn").addEventListener("click", (e) =>
       withBusy(e.currentTarget, async () => {
         if (!STATE.serverDraftDirty && !STATE.srvTomlDirty) {
-          toast("当前没有需要保存的修改");
+          toast("没有未保存的修改");
           return;
         }
         await saveCurrentServerDraft(false);
@@ -2009,7 +2013,7 @@
           const out = await apiFetch("/api/servers/duplicate", { method: "POST", body: { id: srv.id } });
           STATE.selectedServerId = out.id;
           STATE.serverDraftDirty = false;
-          toast("已复制 FRPS 服务端配置副本");
+          toast("已复制该服务端实例");
           await refreshState(true);
         } catch (err) {
           toast(err.message, true);
@@ -2019,7 +2023,7 @@
     main.querySelector("#srvDelBtn").addEventListener("click", () => {
       confirmModal(
         "删除 FRPS 服务端实例",
-        `确定删除「${srv.name}」吗？运行中的进程会先优雅停止，删除后不可恢复。`,
+        `确定删除「${srv.name}」吗？运行中的进程会先停止，删除后无法恢复。`,
         "确认删除",
         async () => {
           try {
@@ -2097,7 +2101,7 @@
           "s1",
           STATE.openServerAccs,
           "01",
-          "基础标识与核心监听端口 (Bind & Listeners)",
+          "基础标识与监听端口",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">实例显示名称 <span class="yc-field-hint">必填</span></span>
@@ -2116,11 +2120,11 @@
                <input type="number" data-sf-num="bindPort" value="${srv.bindPort || 7000}" min="1" max="65535" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">KCP 监听端口 (UDP) <span class="yc-field-hint">kcpBindPort</span></span>
+               <span class="yc-field-label">KCP 监听端口（UDP） <span class="yc-field-hint">kcpBindPort</span></span>
                <input type="number" data-sf-num="kcpBindPort" value="${srv.kcpBindPort || ""}" placeholder="留空不启用" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">QUIC 监听端口 (UDP) <span class="yc-field-hint">quicBindPort</span></span>
+               <span class="yc-field-label">QUIC 监听端口（UDP） <span class="yc-field-hint">quicBindPort</span></span>
                <input type="number" data-sf-num="quicBindPort" value="${srv.quicBindPort || ""}" placeholder="留空不启用" />
              </label>
              <label class="yc-field">
@@ -2140,7 +2144,7 @@
           "s2",
           STATE.openServerAccs,
           "02",
-          "虚拟主机与多路复用 (Vhost HTTP / HTTPS / TCPMux)",
+          "虚拟主机与多路复用（Vhost / TCPMux）",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">HTTP 虚拟主机端口 <span class="yc-field-hint">vhostHTTPPort</span></span>
@@ -2151,7 +2155,7 @@
                <input type="number" data-sf-num="vhostHTTPSPort" value="${srv.vhostHTTPSPort || ""}" placeholder="如 443 或 8443" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">Vhost 响应超时(秒) <span class="yc-field-hint">vhostHTTPTimeout</span></span>
+               <span class="yc-field-label">Vhost 响应超时（秒） <span class="yc-field-hint">vhostHTTPTimeout</span></span>
                <input type="number" data-sf-num="vhostHTTPTimeout" value="${srv.vhostHTTPTimeout || ""}" placeholder="默认 60" />
              </label>
              <label class="yc-field">
@@ -2170,7 +2174,7 @@
            <div class="yc-check-row">
              <label class="yc-switch-label">
                <input type="checkbox" data-sf-bool="tcpmuxPassthrough" ${srv.tcpmuxPassthrough ? "checked" : ""} />
-               <span>启用 TCPMux 透传 (tcpmuxPassthrough)</span>
+               <span>启用 TCPMux 透传（tcpmuxPassthrough）</span>
              </label>
            </div>`
         )}
@@ -2179,7 +2183,7 @@
           "s3",
           STATE.openServerAccs,
           "03",
-          "客户端鉴权认证 (Token / TokenSource 文件 / OIDC)",
+          "客户端鉴权（Token / OIDC）",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">鉴权方式 <span class="yc-field-hint">auth.method</span></span>
@@ -2211,11 +2215,11 @@
            <div class="yc-check-row">
              <label class="yc-switch-label">
                <input type="checkbox" data-sf-scope="HeartBeats" ${scopes.includes("HeartBeats") ? "checked" : ""} />
-               <span>附加鉴权范围: HeartBeats (心跳包签名)</span>
+               <span>附加鉴权范围：HeartBeats (心跳包签名)</span>
              </label>
              <label class="yc-switch-label">
                <input type="checkbox" data-sf-scope="NewWorkConns" ${scopes.includes("NewWorkConns") ? "checked" : ""} />
-               <span>附加鉴权范围: NewWorkConns (工作连接签名)</span>
+               <span>附加鉴权范围：NewWorkConns (工作连接签名)</span>
              </label>
              <label class="yc-switch-label">
                <input type="checkbox" data-sf-bool="oidcSkipExpiryCheck" ${srv.oidcSkipExpiryCheck ? "checked" : ""} />
@@ -2241,13 +2245,13 @@
              <label class="yc-field">
                <span class="yc-field-label">TCP 多路复用 <span class="yc-field-hint">transport.tcpMux</span></span>
                <select data-sf-tri="tcpMux">
-                 <option value="" ${triBoolVal(srv.tcpMux) === "" ? "selected" : ""}>默认 (开启)</option>
-                 <option value="true" ${triBoolVal(srv.tcpMux) === "true" ? "selected" : ""}>显式开启 (true)</option>
-                 <option value="false" ${triBoolVal(srv.tcpMux) === "false" ? "selected" : ""}>关闭 (false)</option>
+                 <option value="" ${triBoolVal(srv.tcpMux) === "" ? "selected" : ""}>默认（开启）</option>
+                 <option value="true" ${triBoolVal(srv.tcpMux) === "true" ? "selected" : ""}>显式开启（true）</option>
+                 <option value="false" ${triBoolVal(srv.tcpMux) === "false" ? "selected" : ""}>关闭（false）</option>
                </select>
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">Mux 保活间隔(秒) <span class="yc-field-hint">tcpMuxKeepaliveInterval</span></span>
+               <span class="yc-field-label">Mux 保活间隔（秒） <span class="yc-field-hint">tcpMuxKeepaliveInterval</span></span>
                <input type="number" data-sf-num="tcpMuxKeepaliveInterval" value="${srv.tcpMuxKeepaliveInterval || ""}" placeholder="默认 30" />
              </label>
              <label class="yc-field">
@@ -2255,15 +2259,15 @@
                <input type="number" data-sf-num="tcpKeepalive" value="${srv.tcpKeepalive || ""}" placeholder="默认 7200" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">心跳超时(秒) <span class="yc-field-hint">heartbeatTimeout</span></span>
+               <span class="yc-field-label">心跳超时（秒） <span class="yc-field-hint">heartbeatTimeout</span></span>
                <input type="number" data-sf-num="heartbeatTimeout" value="${srv.heartbeatTimeout || ""}" placeholder="默认 90" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">QUIC 保活周期(秒) <span class="yc-field-hint">quic.keepalivePeriod</span></span>
+               <span class="yc-field-label">QUIC 保活周期（秒） <span class="yc-field-hint">quic.keepalivePeriod</span></span>
                <input type="number" data-sf-num="quicKeepalivePeriod" value="${srv.quicKeepalivePeriod || ""}" placeholder="默认 10" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">QUIC 空闲超时(秒) <span class="yc-field-hint">quic.maxIdleTimeout</span></span>
+               <span class="yc-field-label">QUIC 空闲超时（秒） <span class="yc-field-hint">quic.maxIdleTimeout</span></span>
                <input type="number" data-sf-num="quicMaxIdleTimeout" value="${srv.quicMaxIdleTimeout || ""}" placeholder="默认 30" />
              </label>
              <label class="yc-field">
@@ -2288,7 +2292,7 @@
            <div class="yc-check-row">
              <label class="yc-switch-label">
                <input type="checkbox" data-sf-bool="tlsForce" ${srv.tlsForce ? "checked" : ""} />
-               <span>仅接受 TLS 加密客户端连接 (transport.tls.force = true)</span>
+               <span>仅接受 TLS 加密客户端连接（transport.tls.force = true）</span>
              </label>
            </div>`
         )}
@@ -2297,7 +2301,7 @@
           "s5",
           STATE.openServerAccs,
           "05",
-          "SSH 隧道网关 (sshTunnelGateway · 免安装客户端直通)",
+          "SSH 隧道网关（无需安装客户端）",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">SSH 网关监听端口 <span class="yc-field-hint">sshTunnelGateway.bindPort</span></span>
@@ -2333,23 +2337,23 @@
                <input type="number" data-sf-num="maxPortsPerClient" value="${srv.maxPortsPerClient || ""}" placeholder="0 表示不限制" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">用户连接等待超时(秒) <span class="yc-field-hint">userConnTimeout</span></span>
+               <span class="yc-field-label">用户连接等待超时（秒） <span class="yc-field-hint">userConnTimeout</span></span>
                <input type="number" data-sf-num="userConnTimeout" value="${srv.userConnTimeout || ""}" placeholder="默认 10" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">UDP 数据包大小(字节) <span class="yc-field-hint">udpPacketSize</span></span>
+               <span class="yc-field-label">UDP 数据包大小（字节） <span class="yc-field-hint">udpPacketSize</span></span>
                <input type="number" data-sf-num="udpPacketSize" value="${srv.udpPacketSize || ""}" placeholder="默认 1500" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">打洞分析保留时长(小时) <span class="yc-field-hint">natholeAnalysisDataReserveHours</span></span>
+               <span class="yc-field-label">打洞分析保留时长（小时） <span class="yc-field-hint">natholeAnalysisDataReserveHours</span></span>
                <input type="number" data-sf-num="natholeAnalysisDataReserveHours" value="${srv.natholeAnalysisDataReserveHours || ""}" placeholder="默认 168" />
              </label>
              <label class="yc-field">
                <span class="yc-field-label">向客户端返回详细错误 <span class="yc-field-hint">detailedErrorsToClient</span></span>
                <select data-sf-tri="detailedErrorsToClient">
-                 <option value="" ${triBoolVal(srv.detailedErrorsToClient) === "" ? "selected" : ""}>默认 (true)</option>
-                 <option value="true" ${triBoolVal(srv.detailedErrorsToClient) === "true" ? "selected" : ""}>开启 (true)</option>
-                 <option value="false" ${triBoolVal(srv.detailedErrorsToClient) === "false" ? "selected" : ""}>隐藏内部细节 (false)</option>
+                 <option value="" ${triBoolVal(srv.detailedErrorsToClient) === "" ? "selected" : ""}>默认（true）</option>
+                 <option value="true" ${triBoolVal(srv.detailedErrorsToClient) === "true" ? "selected" : ""}>开启（true）</option>
+                 <option value="false" ${triBoolVal(srv.detailedErrorsToClient) === "false" ? "selected" : ""}>隐藏内部细节（false）</option>
                </select>
              </label>
            </div>`
@@ -2359,12 +2363,12 @@
           "s7",
           STATE.openServerAccs,
           "07",
-          "日志级别、自定义 HTTP Server Plugins 与附加 TOML",
+          "日志、HTTP 插件与附加 TOML",
           `<div class="yc-grid-3">
              <label class="yc-field">
                <span class="yc-field-label">日志级别 <span class="yc-field-hint">log.level</span></span>
                <select data-sf="logLevel">
-                 <option value="" ${!srv.logLevel ? "selected" : ""}>默认 (info)</option>
+                 <option value="" ${!srv.logLevel ? "selected" : ""}>默认（info）</option>
                  <option value="trace" ${srv.logLevel === "trace" ? "selected" : ""}>trace</option>
                  <option value="debug" ${srv.logLevel === "debug" ? "selected" : ""}>debug</option>
                  <option value="info" ${srv.logLevel === "info" ? "selected" : ""}>info</option>
@@ -2386,7 +2390,7 @@
 
            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--yc-border);">
              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-               <strong style="font-size:13px;">自定义服务端 HTTP 插件 ([[httpPlugins]])</strong>
+               <strong style="font-size:13px;">自定义服务端 HTTP 插件（[[httpPlugins]]）</strong>
                <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="addSrvHttpPluginBtn">+ 添加 HTTP 插件</button>
              </div>
              <div id="srvHttpPluginsList" style="display:flex;flex-direction:column;gap:10px;">
@@ -2446,7 +2450,7 @@
         </div>
         <textarea id="srvTomlTextarea" class="yc-toml-editor" spellcheck="false" aria-label="frps.toml 实时双向编辑器">${esc(liveToml)}</textarea>
         <div class="yc-toml-foot">
-          <span>修改左侧任一控件会自动实时更新此文件；也可直接编辑代码并一键反向同步至 UI。</span>
+          <span>左侧控件改动会实时同步到这里；也可以直接改代码，再点「← 解析同步至表单」写回表单。</span>
         </div>
       </div>`;
 
@@ -2573,7 +2577,7 @@
         STATE.serverDraftDirty = true;
         STATE.srvTomlDirty = false;
         STATE.srvTomlRaw = "";
-        toast("已从 TOML 代码反向解析并更新左侧全部 UI 控件");
+        toast("已解析 TOML，左侧表单已同步更新");
         renderFrpsWorkspace();
       } catch (err) {
         toast(err.message, true);
@@ -2587,7 +2591,7 @@
         STATE.serverDraftDirty = false;
         STATE.srvTomlDirty = false;
         STATE.srvTomlRaw = "";
-        toast("已保存并应用 frps.toml 配置");
+        toast("frps.toml 已保存并生效");
         await refreshState(true);
       } catch (err) {
         toast(err.message, true);
@@ -2603,7 +2607,7 @@
       STATE.serverDraftDirty = false;
       STATE.srvTomlDirty = false;
       STATE.srvTomlRaw = "";
-      if (!silent) toast("FRPS 服务端配置已保存");
+      if (!silent) toast("服务端配置已保存");
       await refreshState(true);
     } catch (err) {
       toast(err.message, true);
@@ -2620,7 +2624,7 @@
       const out = await apiFetch("/api/servers/save", {
         method: "POST",
         body: {
-          name: "转发服务端 " + String.fromCharCode(65 + (STATE.servers.length % 26)),
+          name: "服务端实例 " + String.fromCharCode(65 + (STATE.servers.length % 26)),
           coverAsset: "k_" + cover.id,
           bindAddr: "0.0.0.0",
           bindPort: port,
@@ -2632,7 +2636,7 @@
       STATE.frpsMode = "local";
       STATE.selectedServerId = out.id;
       STATE.serverDraftDirty = false;
-      toast("已新建 FRPS 服务端实例");
+      toast("已创建服务端实例");
       await refreshState(true);
     } catch (err) {
       toast(err.message, true);
@@ -2644,13 +2648,13 @@
     if (remotes.length === 0) {
       container.innerHTML = emptyStateHTML({
         sticker: "s_37.webp",
-        title: "当前尚无 KurumiFrp 客户端连接到「" + srv.name + "」",
+        title: "还没有客户端连接到「" + srv.name + "」",
         desc:
-          "当任意电脑（如学校电脑 B、家里电脑 C、公司客户端 D、朋友电脑 E）安装 KurumiFrp 并启动一个指向 " +
-          (srv.bindAddr === "0.0.0.0" ? "<本机公网IP>" : srv.bindAddr) +
+          "在任意一台电脑（家里、公司、机房都行）安装 KurumiFrp，新建一个指向 " +
+          (srv.bindAddr === "0.0.0.0" ? "你的公网 IP" : srv.bindAddr) +
           ":" +
           (srv.bindPort || 7000) +
-          " 的 frpc 实例后，它会自动出现在此处；无需开放任何额外端口即可直接远控其配置与 P2P 规则。"
+          " 的客户端实例并启动，它就会出现在这里。接入后可以直接远控它的配置与 P2P 规则，不需要额外开放端口。"
       });
       return;
     }
@@ -2672,17 +2676,17 @@
                   <span class="yc-tag ${clsIf(rc.online, "yc-tag-ok", "yc-tag-danger")}">${rc.online ? "已连接 · 可远控" : "离线"}</span>
                 </h4>
                 <div class="yc-work-route">
-                  主机: ${esc(rc.hostname || "-")} (${esc(rc.os || "-")}/${esc(rc.arch || "-")}) · 来源: ${esc(rc.remoteAddr || "NAT")}
+                  主机：${esc(rc.hostname || "-")} (${esc(rc.os || "-")}/${esc(rc.arch || "-")}) · 来源：${esc(rc.remoteAddr || "NAT")}
                 </div>
                 <div class="yc-tag-row">
                   ${rc.frpUser ? `<span class="yc-tag yc-tag-pink">user: ${esc(rc.frpUser)}</span>` : `<span class="yc-tag">无前缀用户</span>`}
-                  <span class="yc-tag">活跃映射: ${esc(rc.proxyCount || 0)}</span>
+                  <span class="yc-tag">隧道数：${esc(rc.proxyCount || 0)}</span>
                   ${rc.appVersion ? `<span class="yc-tag">v${esc(rc.appVersion)}</span>` : ""}
                 </div>
               </div>
               <div class="kfrp-card-actions">
                 <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" data-open-rc="${esc(srv.id)}::${esc(rc.clientId)}">
-                  远控编辑配置 &amp; 隧道
+                  远控编辑（配置与隧道）
                 </button>
                 <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" data-reload-rc="${esc(srv.id)}::${esc(rc.clientId)}">
                   热重载
@@ -2711,7 +2715,7 @@
           const [sid, cid] = b.dataset.reloadRc.split("::");
           try {
             await apiFetch("/api/remote/client/reload", { method: "POST", body: { serverId: sid, clientId: cid } });
-            toast("已通过实例连接触发远端客户端无缝热重载");
+            toast("已触发远控客户端热重载，连接未中断");
           } catch (err) {
             toast(err.message, true);
           }
@@ -2728,7 +2732,7 @@
         STATE.topologyTab = "p2pWizard";
         await switchView("topology", { label: "远控与 P2P" });
         const sel = document.getElementById("p2pHostSel");
-        if (sel) toast("已预选被访问端客户端，可继续确认 P2P 参数");
+        if (sel) toast("已预选被访问端客户端，确认 P2P 参数即可继续");
       });
     });
   }
@@ -2738,8 +2742,8 @@
     if (conns.length === 0) {
       container.innerHTML = emptyStateHTML({
         sticker: "s_28.webp",
-        title: "暂无活跃或已登记的客户端代理连接",
-        desc: "当客户端把端口映射到这台服务端时，所有隧道会自动收录于此，可在此做实时流量统计、一键开关、限流(MB)、限速(KB/s)与到期时间管控。"
+        title: "暂无活跃或已登记的客户端隧道",
+        desc: "客户端在这台服务端上建立隧道后，会自动出现在这里。可以按隧道查看流量、开关连接、限流限速、设置到期时间。"
       });
       return;
     }
@@ -2748,16 +2752,16 @@
       <div class="yc-card">
         <div class="yc-table-wrap">
           <table class="yc-table" id="kfrpConnsTable">
-            <caption class="kfrp-sr-only">当前服务端的连接管控清单，包含每条代理的流量、速率与限流策略</caption>
+            <caption class="kfrp-sr-only">当前服务端的隧道清单，包含每条隧道的流量、速率与限流策略</caption>
             <thead>
               <tr>
-                <th scope="col">代理名称</th>
+                <th scope="col">隧道名称</th>
                 <th scope="col">协议</th>
                 <th scope="col">状态</th>
                 <th scope="col">当前连接</th>
                 <th scope="col">累计入 / 出站</th>
                 <th scope="col">实时速率</th>
-                <th scope="col">管控策略 (限流/限速/限时)</th>
+                <th scope="col">管控策略（限流/限速/限时）</th>
                 <th scope="col">开关与操作</th>
               </tr>
             </thead>
@@ -2772,7 +2776,7 @@
                   if (c.expiresAt) polParts.push("限时 " + String(c.expiresAt).slice(0, 16).replace("T", " "));
                   return `
                     <tr data-conn-row="${esc(c.proxyName)}">
-                      <td data-label="代理名称"><strong>${esc(c.proxyName)}</strong>${c.note ? `<div class="kfrp-row-sub">${esc(c.note)}</div>` : ""}</td>
+                      <td data-label="隧道名称"><strong>${esc(c.proxyName)}</strong>${c.note ? `<div class="kfrp-row-sub">${esc(c.note)}</div>` : ""}</td>
                       <td data-label="协议"><code>${esc(c.proxyType || "-")}</code></td>
                       <td data-label="状态">
                         <span class="yc-tag${clsIf(isOk, " yc-tag-ok", isBlocked ? " yc-tag-danger" : "")}">${esc(c.status)}</span>
@@ -2841,15 +2845,15 @@
          <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" data-modal-close>关闭</button>
        </div>
        <div class="yc-notice yc-notice-pink" style="margin-bottom:12px;font-size:12px;line-height:1.55;">
-         说明：禁用开关、到期时间与流量配额会通过官方插件立即拦截一切新建连接与重连注册（已建立的存量长连接将在重连或重启服务端时释放；硬限速可在对应客户端隧道设置 <code>bandwidthLimit</code>）。
+         说明：关闭开关、设置到期时间或流量配额后，官方插件会立即拦截新建连接与重连（已建立的长连接会在重连或服务端重启时释放）。需要硬性限速时，请在对应客户端隧道里设置 <code>bandwidthLimit</code>。
        </div>
        <div class="yc-grid-2">
          <label class="yc-field">
-           <span class="yc-field-label">流量配额上限 (MB) <span class="yc-field-hint">0 为不限配额</span></span>
+           <span class="yc-field-label">流量配额上限（MB） <span class="yc-field-hint">0 为不限配额</span></span>
            <input id="polTrafficMB" type="number" min="0" value="${esc(item.trafficLimitMB || 0)}" />
          </label>
          <label class="yc-field">
-           <span class="yc-field-label">超速告警阈值 (KB/s) <span class="yc-field-hint">0 为关闭超速告警</span></span>
+           <span class="yc-field-label">超速告警阈值（KB/s） <span class="yc-field-hint">0 为关闭超速告警</span></span>
            <input id="polSpeedKB" type="number" min="0" value="${esc(item.speedLimitKBps || 0)}" />
          </label>
          <label class="yc-field">
@@ -2864,7 +2868,7 @@
        <div class="yc-check-row" style="margin-top:10px;">
          <label class="yc-switch-label">
            <input id="polEnabled" type="checkbox" ${item.enabled ? "checked" : ""} />
-           <span>允许该连接转发 (连接总开关)</span>
+           <span>允许该隧道转发（总开关）</span>
          </label>
          <label class="yc-switch-label">
            <input id="polResetTraffic" type="checkbox" />
@@ -2934,7 +2938,7 @@
       renderFrpsWorkspace();
     } catch (err) {
       if (reqSeq !== STATE.remoteReqSeq) return;
-      toast("拉取远端客户端配置失败：" + err.message, true);
+      toast("读取远控客户端配置失败：" + err.message, true);
       STATE.frpsMode = "local";
       renderFrpsWorkspace();
     }
@@ -2945,37 +2949,37 @@
     const cli = STATE.remoteClientDraft;
     const parentSrv = STATE.servers.find((s) => s.id === STATE.remoteTarget.serverId);
     if (!snap || !cli) {
-      main.innerHTML = `<div class="yc-card kfrp-loading-card" role="status">正在通过实例连接通道读取远端客户端配置…</div>`;
+      main.innerHTML = `<div class="yc-card kfrp-loading-card" role="status">正在通过服务端连接读取远控客户端配置…</div>`;
       return;
     }
 
     main.innerHTML = `
       <div class="yc-remote-banner">
         <div>
-          <div style="font-size:11px;letter-spacing:0.16em;color:#ff9ec0;font-weight:700;">CONNECTION-SCOPED REMOTE MANAGEMENT</div>
+          <div style="font-size:11px;letter-spacing:0.16em;color:#ff9ec0;font-weight:700;">REMOTE CONTROL VIA FRPS CONNECTION</div>
           <div style="font-size:16px;font-weight:700;margin-top:3px;">
             正在通过服务端「${esc(parentSrv ? parentSrv.name : STATE.remoteTarget.serverId)}」连接远控客户端实例：「${esc(cli.name)}」
           </div>
           <div style="font-size:12.5px;color:rgba(248,245,255,0.8);margin-top:4px;">
-            远端主机: ${esc(snap.summary.hostname || "-")} · 来源地址: ${esc(snap.summary.remoteAddr || "NAT")} · 仅限管理当前已接入的这一个 frpc 实例配置
+            远控主机：${esc(snap.summary.hostname || "-")} · 来源地址：${esc(snap.summary.remoteAddr || "NAT")} · 仅限管理当前已接入的这一个 frpc 实例配置
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" class="yc-btn yc-btn-ghost-dark yc-btn-sm" id="rcRefreshBtn">刷新快照</button>
-          <button type="button" class="yc-btn yc-btn-ghost-dark yc-btn-sm" id="rcHotReloadBtn">远端热重载</button>
+          <button type="button" class="yc-btn yc-btn-ghost-dark yc-btn-sm" id="rcHotReloadBtn">热重载远控客户端</button>
           <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="rcBackSrvBtn">← 返回服务端本身配置</button>
         </div>
       </div>
 
       <div class="yc-subtabs">
         <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "tunnels")}" data-rc-tab="tunnels">
-          远端隧道与访问端管理 (${(cli.tunnels || []).length})
+          远控隧道与访问端管理（${(cli.tunnels || []).length}）
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "studio")}" data-rc-tab="studio">
-          远端全局参数 ⇄ 实时双向 frpc.toml
+          远控客户端全局参数 ⇄ 实时双向 frpc.toml
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.remoteSubTab, "logs")}" data-rc-tab="logs">
-          远端实例运行日志
+          远控客户端运行日志
         </button>
       </div>
       <div id="remoteSubBody"></div>`;
@@ -2997,7 +3001,7 @@
       withBusy(e.currentTarget, async () => {
         try {
           await apiFetch("/api/remote/client/reload", { method: "POST", body: STATE.remoteTarget });
-          toast("远端客户端实例已完成热重载");
+          toast("远控客户端已热重载");
         } catch (err) {
           toast(err.message, true);
         }
@@ -3034,7 +3038,7 @@
           STATE.cliTomlDirty = false;
           STATE.cliTomlRaw = "";
         }
-        toast("已通过连接远控下发并热重载远端客户端配置");
+        toast("已下发配置并热重载远控客户端");
         await refreshState(true);
       },
       onSaveClientTOML: async (rawToml) => {
@@ -3054,7 +3058,7 @@
           STATE.cliTomlDirty = false;
           STATE.cliTomlRaw = "";
         }
-        toast("已向远端客户端下发 frpc.toml 并完成热重载");
+        toast("已向远控客户端下发 frpc.toml 并热重载");
         await refreshState(true);
       }
     };
@@ -3069,13 +3073,13 @@
       sub.innerHTML = `
         <div class="yc-card">
           <div class="kfrp-log-head">
-            <strong>远端客户端最近日志 (${esc(String(lines.length))} 行 · 敏感密钥已自动脱敏)</strong>
+            <strong>远控客户端最近日志（${esc(String(lines.length))} 行，敏感密钥已脱敏）</strong>
           </div>
           <div class="yc-log-box" id="remoteLogBox"></div>
         </div>`;
       const remoteBox = sub.querySelector("#remoteLogBox");
       if (remoteBox) {
-        remoteBox.textContent = lines.length ? lines.join("\n") : "暂无远端日志输出；对端实例开始输出后刷新快照即可看到。";
+        remoteBox.textContent = lines.length ? lines.join("\n") : "暂无日志输出。远控客户端开始输出日志后，点「刷新快照」即可看到。";
       }
     }
   }
@@ -3089,13 +3093,13 @@
     sb.innerHTML = `
       <div class="yc-side-box">
         <div class="yc-side-heading">
-          <span>本机 FRPC 客户端 (${STATE.clients.length})</span>
+          <span>本机 FRPC 客户端（${STATE.clients.length}）</span>
           <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="sideAddCliBtn">+ 新建</button>
         </div>
         <div class="yc-dir-list">
           ${
             STATE.clients.length === 0
-              ? `<div class="kfrp-side-empty">暂无客户端实例，点击右上「+ 新建」连接远端 frps。</div>`
+              ? `<div class="kfrp-side-empty">暂无客户端实例。点右上「+ 新建」创建客户端实例，填入服务端地址即可接入。</div>`
               : STATE.clients
                   .map((cli, idx) => {
                     const rt = STATE.runtime[cli.id] || {};
@@ -3145,7 +3149,7 @@
           ? emptyStateHTML({
               sticker: "s_38.webp",
               title: "尚未创建本机 FRPC 客户端实例",
-              desc: "无公网 IP 主机（如学校电脑 B、家里电脑 C、朋友电脑 E）或需级联上报的主机（如公司电脑 D）可建立 frpc 实例接入公网 frps。",
+              desc: "没有公网 IP 的电脑（家里、学校、公司内网）可以建一个客户端实例，连到已经运行 frps 的服务端，把本机端口或网站转发出去。",
               actionId: "emptyCreateCliBtn",
               actionLabel: "+ 立即创建第一个 FRPC 实例"
             })
@@ -3189,18 +3193,18 @@
               ${remoteAllowed ? `<span class="yc-tag">已开启服务端连接远控</span>` : `<span class="yc-tag yc-tag-warn">仅本地管理</span>`}
               ${STATE.clientDraftDirty ? `<span class="yc-tag yc-tag-warn">有未保存修改</span>` : ""}
             </div>
-            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="cliPickCoverBtn">更换卡片狂三立绘</button>
+            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="cliPickCoverBtn">更换实例卡插画</button>
           </div>
           <div class="yc-profile-kv-row">
-            <span>目标服务端: <code>${esc(cli.serverAddr)}:${esc(cli.serverPort)}</code></span>
-            ${cli.user ? `<span>客户端用户前缀: <code>${esc(cli.user)}</code></span>` : ""}
-            <span>已配置规则: <strong>${(cli.tunnels || []).length}</strong> 条 (启用 ${(cli.tunnels || []).filter((t) => t.enabled).length} 条)</span>
+            <span>目标服务端：<code>${esc(cli.serverAddr)}:${esc(cli.serverPort)}</code></span>
+            ${cli.user ? `<span>客户端用户前缀：<code>${esc(cli.user)}</code></span>` : ""}
+            <span>已配置隧道：<strong>${(cli.tunnels || []).length}</strong> 条（启用 ${(cli.tunnels || []).filter((t) => t.enabled).length} 条）</span>
           </div>
           ${rt.lastError ? `<div class="yc-notice yc-notice-danger" style="margin:8px 0;">最近错误：${esc(rt.lastError)}</div>` : ""}
           <div class="yc-profile-actions">
             ${
               rt.running
-                ? `<button type="button" class="yc-btn yc-btn-primary" data-cli-ctrl="reload">⚡ 零中断热重载</button>
+                ? `<button type="button" class="yc-btn yc-btn-primary" data-cli-ctrl="reload">热重载（不中断隧道）</button>
                    <button type="button" class="yc-btn yc-btn-indigo" data-cli-ctrl="restart">重启进程</button>
                    <button type="button" class="yc-btn yc-btn-danger" data-cli-ctrl="stop">停止实例</button>`
                 : `<button type="button" class="yc-btn yc-btn-primary" data-cli-ctrl="start">▶ 启动并连接 FRPS</button>`
@@ -3214,7 +3218,7 @@
 
       <div class="yc-subtabs">
         <button type="button" class="yc-subtab${activeIf(STATE.frpcSubTab, "tunnels")}" data-cli-tab="tunnels">
-          隧道与访问端管理 · 全 8 类协议 &amp; 插件 (${(cli.tunnels || []).length})
+          隧道与访问端管理 · 8 类协议与插件（${(cli.tunnels || []).length}）
         </button>
         <button type="button" class="yc-subtab${activeIf(STATE.frpcSubTab, "studio")}" data-cli-tab="studio">
           客户端全局参数 ⇄ 实时双向 frpc.toml
@@ -3241,7 +3245,7 @@
           try {
             if (STATE.clientDraftDirty) await saveLocalClientProfile(cli, true);
             await apiFetch("/api/clients/control", { method: "POST", body: { id: cli.id, action: b.dataset.cliCtrl } });
-            toast("已执行客户端动作：" + cliCtrlLabel(b.dataset.cliCtrl));
+            toast("客户端已" + cliCtrlLabel(b.dataset.cliCtrl));
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -3253,7 +3257,7 @@
     main.querySelector("#cliSaveAllBtn").addEventListener("click", (e) =>
       withBusy(e.currentTarget, async () => {
         if (!STATE.clientDraftDirty && !STATE.cliTomlDirty) {
-          toast("当前没有需要保存的修改");
+          toast("没有未保存的修改");
           return;
         }
         await saveLocalClientProfile(cli, false);
@@ -3265,7 +3269,7 @@
           const out = await apiFetch("/api/clients/duplicate", { method: "POST", body: { id: cli.id } });
           STATE.selectedClientId = out.id;
           STATE.clientDraftDirty = false;
-          toast("已复制客户端实例副本");
+          toast("已复制该客户端实例");
           await refreshState(true);
         } catch (err) {
           toast(err.message, true);
@@ -3275,7 +3279,7 @@
     main.querySelector("#cliDelBtn").addEventListener("click", () => {
       confirmModal(
         "删除 FRPC 客户端实例",
-        `确定删除「${cli.name}」及其名下所有隧道规则吗？删除后不可恢复。`,
+        `确定删除「${cli.name}」及其名下所有隧道规则吗？删除后无法恢复。`,
         "确认删除",
         async () => {
           try {
@@ -3285,7 +3289,7 @@
             STATE.clientDraftDirty = false;
             STATE.cliTomlDirty = false;
             STATE.cliTomlRaw = "";
-            toast("已删除 FRPC 实例");
+            toast("已删除客户端实例");
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -3312,7 +3316,7 @@
         const out = await apiFetch("/api/clients/save-toml", { method: "POST", body: { id: cli.id, toml: rawToml } });
         STATE.clientDraft = deepClone(out.client);
         STATE.clientDraftDirty = false;
-        toast("已保存并热重载 frpc.toml");
+        toast("frpc.toml 已保存并热重载");
         await refreshState(true);
       }
     };
@@ -3333,7 +3337,7 @@
       const out = await apiFetch("/api/clients/save", { method: "POST", body: cliObj });
       STATE.selectedClientId = out.id;
       STATE.clientDraftDirty = false;
-      if (!silent) toast("FRPC 客户端配置已保存并自动同步热重载");
+      if (!silent) toast("客户端配置已保存，并已热重载");
       await refreshState(true);
     } catch (err) {
       toast(err.message, true);
@@ -3361,7 +3365,7 @@
       });
       STATE.selectedClientId = out.id;
       STATE.clientDraftDirty = false;
-      toast("已新建 FRPC 客户端实例");
+      toast("已创建客户端实例");
       await refreshState(true);
     } catch (err) {
       toast(err.message, true);
@@ -3396,10 +3400,10 @@
         <div class="kfrp-tunnel-toolbar">
           <div class="kfrp-filter-row" role="group" aria-label="隧道规则筛选">
             ${[
-              ["all", "全部规则 (" + allTunnels.length + ")"],
-              ["port", "TCP / UDP 端口映射"],
+              ["all", "全部规则（" + allTunnels.length + "）"],
+              ["port", "TCP / UDP 端口隧道"],
               ["web", "HTTP / HTTPS / TCPMUX"],
-              ["p2p", "XTCP / STCP / SUDP 私密与P2P"],
+              ["p2p", "XTCP / STCP / SUDP 私密与 P2P"],
               ["visitor", "Visitors 访问发起端"]
             ]
               .map(
@@ -3411,7 +3415,7 @@
               .join("")}
           </div>
           <div class="kfrp-filter-row">
-            <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="btnAddProxyRule">+ 新增映射隧道 (Proxy)</button>
+            <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="btnAddProxyRule">+ 新增隧道（Proxy）</button>
             <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="btnAddVisitorRule">+ 新增访问发起端 / P2P (Visitor)</button>
           </div>
         </div>
@@ -3421,10 +3425,10 @@
         filtered.length === 0
           ? emptyStateHTML({
               sticker: "s_39.webp",
-              title: "当前筛选下暂无隧道规则",
-              desc: "点击右上「+ 新增映射隧道」暴露本机端口/网站/内置插件服务，或「+ 新增访问发起端」发起 XTCP P2P 点对点直连。",
+              title: "当前筛选下没有隧道规则",
+              desc: "点右上「+ 新增隧道」把本机端口、网站或内置插件服务转发出去；也可以点「+ 新增访问发起端」发起 XTCP P2P 直连。",
               actionId: "emptyAddTunnelBtn",
-              actionLabel: "+ 立即新增映射隧道"
+              actionLabel: "+ 立即新增隧道"
             })
           : `<div class="yc-cards-grid">
                ${filtered
@@ -3442,9 +3446,9 @@
                    if (isVis) {
                      routeDesc = `本机监听 ${localIp}:${escText(t.localPort)} ⇄ 对端 [${escText(t.serverUser ? t.serverUser + "." : "")}${escText(t.serverName || "?")}]`;
                    } else if (t.portRangeLocal && t.portRangeRemote) {
-                     routeDesc = `批量端口段 ${localIp}:${escText(t.portRangeLocal)} → 远端 :${escText(t.portRangeRemote)}`;
+                     routeDesc = `批量端口段 ${localIp}:${escText(t.portRangeLocal)} → 服务端 :${escText(t.portRangeRemote)}`;
                    } else if (t.plugin) {
-                     routeDesc = `插件 [${escText(t.plugin)}] → ${t.remotePort ? "远端 :" + escText(t.remotePort) : escText((t.customDomains || []).join(",") || t.subDomain || typeLabel)}`;
+                     routeDesc = `插件 [${escText(t.plugin)}] → ${t.remotePort ? "服务端 :" + escText(t.remotePort) : escText((t.customDomains || []).join(",") || t.subDomain || typeLabel)}`;
                    } else if (tpLower === "http" || tpLower === "https" || tpLower === "tcpmux") {
                      routeDesc = `${localIp}:${escText(t.localPort || "-")} → ${escText((t.customDomains || []).join(", ") || (t.subDomain ? t.subDomain + ".*" : "域名路由"))}`;
                    } else if (tpLower === "xtcp" || tpLower === "stcp" || tpLower === "sudp") {
@@ -3472,13 +3476,13 @@
                            <div class="yc-work-route">${esc(routeDesc)}</div>
                            <div class="yc-tag-row">
                              <span class="yc-tag yc-tag-pink">${esc(isVis ? "VISITOR · " + tp : tp)}</span>
-                             ${t.plugin ? `<span class="yc-tag">插件: ${esc(t.plugin)}</span>` : ""}
+                             ${t.plugin ? `<span class="yc-tag">插件：${esc(t.plugin)}</span>` : ""}
                              ${t.useEncryption ? `<span class="yc-tag">加密</span>` : ""}
                              ${t.useCompression ? `<span class="yc-tag">压缩</span>` : ""}
                              ${t.bandwidthLimit || t.bandwidthLimitKB ? `<span class="yc-tag">限速 ${esc(t.bandwidthLimit || t.bandwidthLimitKB + "KB")}</span>` : ""}
                              ${t.loadBalancerGroup ? `<span class="yc-tag">LB: ${esc(t.loadBalancerGroup)}</span>` : ""}
                              ${t.healthCheckType ? `<span class="yc-tag">HC: ${esc(t.healthCheckType)}</span>` : ""}
-                             ${t.fallbackTo ? `<span class="yc-tag">回退: ${esc(t.fallbackTo)}</span>` : ""}
+                             ${t.fallbackTo ? `<span class="yc-tag">回退：${esc(t.fallbackTo)}</span>` : ""}
                            </div>
                            ${live && live.err ? `<div class="kfrp-inline-error">${esc(live.err)}</div>` : ""}
                          </div>
@@ -3652,9 +3656,9 @@
                 : [
                     ["tcp", "tcp (端口转发 / 支持端口段)"],
                     ["udp", "udp (UDP 转发 / 支持端口段)"],
-                    ["http", "http (域名路由 / Header 改写)"],
-                    ["https", "https (TLS 域名透传)"],
-                    ["tcpmux", "tcpmux (HTTP CONNECT 复用)"],
+                    ["http", "http（域名路由 / Header 改写）"],
+                    ["https", "https（TLS 域名透传）"],
+                    ["tcpmux", "tcpmux（HTTP CONNECT 复用）"],
                     ["xtcp", "xtcp (P2P 点对点被访问端)"],
                     ["stcp", "stcp (安全私密 TCP 服务端)"],
                     ["sudp", "sudp (安全私密 UDP 服务端)"]
@@ -3674,7 +3678,7 @@
           isVis
             ? `<!-- Visitor Configuration -->
                <div class="yc-card kfrp-subcard">
-                 <strong class="kfrp-subcard-title">访问端连接目标与 P2P 高级打洞参数</strong>
+                 <strong class="kfrp-subcard-title">访问端目标与 P2P 打洞参数</strong>
                  <div class="yc-grid-3">
                    <label class="yc-field">
                      <span class="yc-field-label">对端隧道名 <span class="yc-field-hint">serverName</span></span>
@@ -3701,7 +3705,7 @@
                        ? `<label class="yc-field">
                             <span class="yc-field-label">底层打洞协议 <span class="yc-field-hint">protocol</span></span>
                             <select id="tmVisitorProto">
-                              <option value="" ${!tunDraft.visitorProtocol ? "selected" : ""}>默认 (quic)</option>
+                              <option value="" ${!tunDraft.visitorProtocol ? "selected" : ""}>默认（quic）</option>
                               <option value="quic" ${tunDraft.visitorProtocol === "quic" ? "selected" : ""}>quic</option>
                               <option value="kcp" ${tunDraft.visitorProtocol === "kcp" ? "selected" : ""}>kcp</option>
                             </select>
@@ -3711,7 +3715,7 @@
                             <input id="tmMaxRetries" type="number" value="${tunDraft.maxRetriesAnHour || ""}" placeholder="默认 8" />
                           </label>
                           <label class="yc-field">
-                            <span class="yc-field-label">重试最小间隔(秒) <span class="yc-field-hint">minRetryInterval</span></span>
+                            <span class="yc-field-label">重试最小间隔（秒） <span class="yc-field-hint">minRetryInterval</span></span>
                             <input id="tmMinRetry" type="number" value="${tunDraft.minRetryInterval || ""}" placeholder="默认 90" />
                           </label>
                           <label class="yc-field">
@@ -3719,7 +3723,7 @@
                             <input id="tmFallbackTo" type="text" value="${esc(tunDraft.fallbackTo || "")}" placeholder="关联的 stcp visitor 名称" />
                           </label>
                           <label class="yc-field">
-                            <span class="yc-field-label">回退超时(毫秒) <span class="yc-field-hint">fallbackTimeoutMs</span></span>
+                            <span class="yc-field-label">回退超时（毫秒） <span class="yc-field-hint">fallbackTimeoutMs</span></span>
                             <input id="tmFallbackMs" type="number" value="${tunDraft.fallbackTimeoutMs || ""}" placeholder="如 500" />
                           </label>`
                        : ""
@@ -3728,7 +3732,7 @@
                  <div class="yc-check-row">
                    ${
                      tp === "xtcp"
-                       ? `<label class="yc-switch-label"><input id="tmKeepOpen" type="checkbox" ${tunDraft.keepTunnelOpen ? "checked" : ""} /><span>保持 P2P 隧道常驻保活 (keepTunnelOpen)</span></label>`
+                       ? `<label class="yc-switch-label"><input id="tmKeepOpen" type="checkbox" ${tunDraft.keepTunnelOpen ? "checked" : ""} /><span>保持 P2P 隧道常驻保活（keepTunnelOpen）</span></label>`
                        : ""
                    }
                    <label class="yc-switch-label"><input id="tmEnc" type="checkbox" ${tunDraft.useEncryption ? "checked" : ""} /><span>传输加密</span></label>
@@ -3737,12 +3741,12 @@
                </div>`
             : `<!-- Proxy Configuration -->
                <div class="yc-card kfrp-subcard">
-                 <strong class="kfrp-subcard-title">1. 本地目标、服务端映射与内置客户端插件 ([proxies.plugin])</strong>
+                 <strong class="kfrp-subcard-title">1. 本地目标、服务端隧道与内置客户端插件（[proxies.plugin]）</strong>
                  <div class="yc-grid-3">
                    <label class="yc-field">
                      <span class="yc-field-label">内置客户端插件 <span class="yc-field-hint">全部 10 种</span></span>
                      <select id="tmPlugin">
-                       <option value="" ${plug === "" ? "selected" : ""}>不使用插件 (直接转发 localIP:localPort)</option>
+                       <option value="" ${plug === "" ? "selected" : ""}>不使用插件（直接转发 localIP:localPort）</option>
                        <option value="static_file" ${plug === "static_file" ? "selected" : ""}>static_file (本地静态文件服务)</option>
                        <option value="http_proxy" ${plug === "http_proxy" ? "selected" : ""}>http_proxy (正向 HTTP 代理)</option>
                        <option value="socks5" ${plug === "socks5" ? "selected" : ""}>socks5 (正向 SOCKS5 代理)</option>
@@ -3797,15 +3801,15 @@
                    ${
                      tp === "tcp" || tp === "udp"
                        ? `<label class="yc-field">
-                            <span class="yc-field-label">服务端映射端口 <span class="yc-field-hint">remotePort</span></span>
+                            <span class="yc-field-label">服务端端口 <span class="yc-field-hint">remotePort</span></span>
                             <input id="tmRemotePort" type="number" value="${tunDraft.remotePort || ""}" placeholder="如 9999 / 10000" />
                           </label>
                           <label class="yc-field">
-                            <span class="yc-field-label">批量本地端口段(可选) <span class="yc-field-hint">parseNumberRangePair</span></span>
+                            <span class="yc-field-label">批量本地端口段（可选） <span class="yc-field-hint">parseNumberRangePair</span></span>
                             <input id="tmRangeLocal" type="text" value="${esc(tunDraft.portRangeLocal || "")}" placeholder="如 6000-6006,6007" />
                           </label>
                           <label class="yc-field">
-                            <span class="yc-field-label">批量远端端口段(可选) <span class="yc-field-hint">与本地段一一对应</span></span>
+                            <span class="yc-field-label">批量服务端端口段（可选） <span class="yc-field-hint">与本地段一一对应</span></span>
                             <input id="tmRangeRemote" type="text" value="${esc(tunDraft.portRangeRemote || "")}" placeholder="如 16000-16006,16007" />
                           </label>`
                        : ""
@@ -3814,7 +3818,7 @@
                    ${
                      tp === "http" || tp === "https" || tp === "tcpmux"
                        ? `<label class="yc-field">
-                            <span class="yc-field-label">自定义域名(逗号分隔) <span class="yc-field-hint">customDomains</span></span>
+                            <span class="yc-field-label">自定义域名（逗号分隔） <span class="yc-field-hint">customDomains</span></span>
                             <input id="tmDomains" type="text" value="${esc((tunDraft.customDomains || []).join(", "))}" placeholder="app.example.com" />
                           </label>
                           <label class="yc-field">
@@ -3824,7 +3828,7 @@
                           ${
                             tp === "http"
                               ? `<label class="yc-field">
-                                   <span class="yc-field-label">URL 路径路由(逗号分隔) <span class="yc-field-hint">locations</span></span>
+                                   <span class="yc-field-label">URL 路径路由（逗号分隔） <span class="yc-field-hint">locations</span></span>
                                    <input id="tmLocations" type="text" value="${esc((tunDraft.locations || []).join(", "))}" placeholder="/, /api" />
                                  </label>
                                  <label class="yc-field">
@@ -3855,8 +3859,8 @@
                             <input id="tmSecretKey" type="text" value="${esc(tunDraft.secretKey || "")}" />
                           </label>
                           <label class="yc-field">
-                            <span class="yc-field-label">允许访问的用户(逗号分隔) <span class="yc-field-hint">allowUsers</span></span>
-                            <input id="tmAllowUsers" type="text" value="${esc((tunDraft.allowUsers || []).join(", "))}" placeholder="留空仅同用户, * 允许全部" />
+                            <span class="yc-field-label">允许访问的用户（逗号分隔） <span class="yc-field-hint">allowUsers</span></span>
+                            <input id="tmAllowUsers" type="text" value="${esc((tunDraft.allowUsers || []).join(", "))}" placeholder="留空仅同用户，* 表示允许全部" />
                           </label>`
                        : ""
                    }
@@ -3906,7 +3910,7 @@
                      <input id="tmHcPath" type="text" value="${esc(tunDraft.healthCheckPath || "")}" placeholder="/healthz" />
                    </label>
                    <label class="yc-field">
-                     <span class="yc-field-label">探测间隔 / 超时(秒) <span class="yc-field-hint">interval | timeout</span></span>
+                     <span class="yc-field-label">探测间隔 / 超时（秒） <span class="yc-field-hint">interval | timeout</span></span>
                      <div style="display:flex;gap:4px;">
                        <input id="tmHcInt" type="number" value="${tunDraft.healthCheckIntervalSeconds || ""}" placeholder="间隔10" />
                        <input id="tmHcTo" type="number" value="${tunDraft.healthCheckTimeoutSeconds || ""}" placeholder="超时3" />
@@ -3918,8 +3922,8 @@
                    </label>
                  </div>
                  <div class="yc-check-row">
-                   <label class="yc-switch-label"><input id="tmEnc" type="checkbox" ${tunDraft.useEncryption ? "checked" : ""} /><span>启用隧道加密 (useEncryption)</span></label>
-                   <label class="yc-switch-label"><input id="tmComp" type="checkbox" ${tunDraft.useCompression ? "checked" : ""} /><span>启用流量压缩 (useCompression)</span></label>
+                   <label class="yc-switch-label"><input id="tmEnc" type="checkbox" ${tunDraft.useEncryption ? "checked" : ""} /><span>启用隧道加密（useEncryption）</span></label>
+                   <label class="yc-switch-label"><input id="tmComp" type="checkbox" ${tunDraft.useCompression ? "checked" : ""} /><span>启用流量压缩（useCompression）</span></label>
                  </div>
                </div>
 
@@ -3927,21 +3931,21 @@
                  ${
                    tp === "http"
                      ? `<label class="yc-field">
-                          <span class="yc-field-label">注入请求头 (每行 Key=Value) <span class="yc-field-hint">requestHeaders.set</span></span>
+                          <span class="yc-field-label">注入请求头（每行 Key=Value） <span class="yc-field-hint">requestHeaders.set</span></span>
                           <textarea id="tmReqHeaders" rows="2" placeholder="X-From-Where=frp">${esc(mapToLines(tunDraft.requestHeaders))}</textarea>
                         </label>
                         <label class="yc-field">
-                          <span class="yc-field-label">注入响应头 (每行 Key=Value) <span class="yc-field-hint">responseHeaders.set</span></span>
+                          <span class="yc-field-label">注入响应头（每行 Key=Value） <span class="yc-field-hint">responseHeaders.set</span></span>
                           <textarea id="tmRespHeaders" rows="2" placeholder="Access-Control-Allow-Origin=*">${esc(mapToLines(tunDraft.responseHeaders))}</textarea>
                         </label>`
                      : ""
                  }
                  <label class="yc-field">
-                   <span class="yc-field-label">代理元数据 (每行 Key=Value) <span class="yc-field-hint">metadatas</span></span>
+                   <span class="yc-field-label">代理元数据（每行 Key=Value） <span class="yc-field-hint">metadatas</span></span>
                    <textarea id="tmMetas" rows="2" placeholder="env=prod">${esc(mapToLines(tunDraft.metadatas))}</textarea>
                  </label>
                  <label class="yc-field">
-                   <span class="yc-field-label">代理注解与附加 TOML <span class="yc-field-hint">extraToml</span></span>
+                   <span class="yc-field-label">隧道注解与附加 TOML <span class="yc-field-hint">extraToml</span></span>
                    <textarea id="tmExtra" rows="2" placeholder="可选附加参数">${esc(tunDraft.extraToml || "")}</textarea>
                  </label>
                </div>`
@@ -4102,7 +4106,7 @@
             ? `<div class="yc-notice yc-notice-pink" style="margin:0;">
                  <label class="yc-switch-label">
                    <input type="checkbox" id="rcUnlockUpstreamChk" ${STATE.remoteAllowUpstream ? "checked" : ""} />
-                   <span>解锁修改此远端客户端的上游服务器地址/端口/Token（默认锁定保护，防止误改导致远控断连）</span>
+                   <span>解锁修改此远控客户端的上游服务器地址、端口与 Token（默认锁定，防止误改导致远控断连）</span>
                  </label>
                </div>`
             : ""
@@ -4111,7 +4115,7 @@
           "c1",
           STATE.openClientAccs,
           "01",
-          "上游服务器连接与运行策略 (Common & Remote Link)",
+          "上游服务器与运行策略",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">客户端实例名称</span>
@@ -4122,11 +4126,11 @@
                <input type="text" data-cf="user" value="${esc(cli.user || "")}" placeholder="如 school / home / friend" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">远端 frps 服务器地址 <span class="yc-field-hint">serverAddr</span></span>
+               <span class="yc-field-label">服务端 frps 地址 <span class="yc-field-hint">serverAddr</span></span>
                <input type="text" data-cf="serverAddr" value="${esc(cli.serverAddr || "")}" placeholder="203.0.113.10 或域名" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">远端 frps 服务器端口 <span class="yc-field-hint">serverPort</span></span>
+               <span class="yc-field-label">服务端 frps 端口 <span class="yc-field-hint">serverPort</span></span>
                <input type="number" data-cf-num="serverPort" value="${cli.serverPort || 7000}" />
              </label>
              <label class="yc-field">
@@ -4138,11 +4142,11 @@
                <input type="text" data-cf="natHoleStunServer" value="${esc(cli.natHoleStunServer || "")}" placeholder="默认 stun.easyvoip.com:3478" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">仅启动指定隧道(逗号分隔) <span class="yc-field-hint">start</span></span>
+               <span class="yc-field-label">仅启动指定隧道（逗号分隔） <span class="yc-field-hint">start</span></span>
                <input type="text" data-cf-arr="startProxies" value="${esc((cli.startProxies || []).join(", "))}" placeholder="留空启动全部已启用规则" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">包含外部子配置(逗号分隔) <span class="yc-field-hint">includes</span></span>
+               <span class="yc-field-label">包含外部子配置（逗号分隔） <span class="yc-field-hint">includes</span></span>
                <input type="text" data-cf-arr="includes" value="${esc((cli.includes || []).join(", "))}" placeholder="./confd/*.toml" />
              </label>
              <label class="yc-field">
@@ -4150,7 +4154,7 @@
                <input type="number" data-cf-num="udpPacketSize" value="${cli.udpPacketSize || ""}" placeholder="默认 1500" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">虚拟网卡地址(实验) <span class="yc-field-hint">virtualNet.address</span></span>
+               <span class="yc-field-label">虚拟网卡地址（实验） <span class="yc-field-hint">virtualNet.address</span></span>
                <input type="text" data-cf="virtualNetAddr" value="${esc(cli.virtualNetAddr || "")}" placeholder="100.86.0.1/24" />
              </label>
            </div>
@@ -4169,7 +4173,7 @@
              }
              <label class="yc-switch-label">
                <input type="checkbox" data-cf-bool="loginFailExit" ${cli.loginFailExit ? "checked" : ""} />
-               <span>首次登录失败立即退出 (loginFailExit；关闭则断线自动重连)</span>
+               <span>首次登录失败立即退出（loginFailExit；关闭则断线自动重连）</span>
              </label>
            </div>`
         )}
@@ -4178,7 +4182,7 @@
           "c2",
           STATE.openClientAccs,
           "02",
-          "客户端鉴权认证 (Token / TokenSource / OIDC 全参数)",
+          "客户端鉴权认证（Token / TokenSource / OIDC 全参数）",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">鉴权模式 <span class="yc-field-hint">auth.method</span></span>
@@ -4216,8 +4220,8 @@
              </label>
            </div>
            <div class="yc-check-row">
-             <label class="yc-switch-label"><input type="checkbox" data-cf-scope="HeartBeats" ${scopes.includes("HeartBeats") ? "checked" : ""} /><span>附加鉴权: HeartBeats</span></label>
-             <label class="yc-switch-label"><input type="checkbox" data-cf-scope="NewWorkConns" ${scopes.includes("NewWorkConns") ? "checked" : ""} /><span>附加鉴权: NewWorkConns</span></label>
+             <label class="yc-switch-label"><input type="checkbox" data-cf-scope="HeartBeats" ${scopes.includes("HeartBeats") ? "checked" : ""} /><span>附加鉴权：HeartBeats</span></label>
+             <label class="yc-switch-label"><input type="checkbox" data-cf-scope="NewWorkConns" ${scopes.includes("NewWorkConns") ? "checked" : ""} /><span>附加鉴权：NewWorkConns</span></label>
            </div>`
         )}
 
@@ -4248,27 +4252,27 @@
                <input type="text" data-cf="connectServerLocalIP" value="${esc(cli.connectServerLocalIP || "")}" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">拨号超时(秒) <span class="yc-field-hint">dialServerTimeout</span></span>
+               <span class="yc-field-label">拨号超时（秒） <span class="yc-field-hint">dialServerTimeout</span></span>
                <input type="number" data-cf-num="dialServerTimeout" value="${cli.dialServerTimeout || ""}" placeholder="默认 10" />
              </label>
              <label class="yc-field">
                <span class="yc-field-label">TCPMux 多路复用 <span class="yc-field-hint">transport.tcpMux</span></span>
                <select data-cf-tri="tcpMux">
-                 <option value="" ${triBoolVal(cli.tcpMux) === "" ? "selected" : ""}>默认 (开启)</option>
-                 <option value="true" ${triBoolVal(cli.tcpMux) === "true" ? "selected" : ""}>开启 (true)</option>
-                 <option value="false" ${triBoolVal(cli.tcpMux) === "false" ? "selected" : ""}>关闭 (false)</option>
+                 <option value="" ${triBoolVal(cli.tcpMux) === "" ? "selected" : ""}>默认（开启）</option>
+                 <option value="true" ${triBoolVal(cli.tcpMux) === "true" ? "selected" : ""}>开启（true）</option>
+                 <option value="false" ${triBoolVal(cli.tcpMux) === "false" ? "selected" : ""}>关闭（false）</option>
                </select>
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">心跳发送间隔(秒) <span class="yc-field-hint">heartbeatInterval</span></span>
+               <span class="yc-field-label">心跳发送间隔（秒） <span class="yc-field-hint">heartbeatInterval</span></span>
                <input type="number" data-cf-num="heartbeatInterval" value="${cli.heartbeatInterval || ""}" placeholder="默认 30" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">心跳超时(秒) <span class="yc-field-hint">heartbeatTimeout</span></span>
+               <span class="yc-field-label">心跳超时（秒） <span class="yc-field-hint">heartbeatTimeout</span></span>
                <input type="number" data-cf-num="heartbeatTimeout" value="${cli.heartbeatTimeout || ""}" placeholder="默认 90" />
              </label>
              <label class="yc-field">
-               <span class="yc-field-label">QUIC 保活(秒) <span class="yc-field-hint">quic.keepalivePeriod</span></span>
+               <span class="yc-field-label">QUIC 保活（秒） <span class="yc-field-hint">quic.keepalivePeriod</span></span>
                <input type="number" data-cf-num="quicKeepalivePeriod" value="${cli.quicKeepalivePeriod || ""}" placeholder="默认 10" />
              </label>
            </div>`
@@ -4278,10 +4282,10 @@
           "c4",
           STATE.openClientAccs,
           "04",
-          "TLS 加密与双向 mTLS 证书 (transport.tls)",
+          "TLS 加密与双向 mTLS 证书",
           `<div class="yc-grid-2">
              <label class="yc-field">
-               <span class="yc-field-label">TLS 校验域名 (SNI) <span class="yc-field-hint">tls.serverName</span></span>
+               <span class="yc-field-label">TLS 校验域名（SNI） <span class="yc-field-hint">tls.serverName</span></span>
                <input type="text" data-cf="tlsServerName" value="${esc(cli.tlsServerName || "")}" placeholder="可选自定义 SNI" />
              </label>
              <label class="yc-field">
@@ -4298,8 +4302,8 @@
              </label>
            </div>
            <div class="yc-check-row">
-             <label class="yc-switch-label"><input type="checkbox" data-cf-bool="tlsEnable" ${cli.tlsEnable ? "checked" : ""} /><span>启用连接服务端 TLS 加密 (transport.tls.enable)</span></label>
-             <label class="yc-switch-label"><input type="checkbox" data-cf-bool="tlsDisableCustomFirstByte" ${cli.tlsDisableCustomFirstByte ? "checked" : ""} /><span>禁用首字节特征 (disableCustomTLSFirstByte，增强公网端口复用穿透性)</span></label>
+             <label class="yc-switch-label"><input type="checkbox" data-cf-bool="tlsEnable" ${cli.tlsEnable ? "checked" : ""} /><span>启用连接服务端 TLS 加密（transport.tls.enable）</span></label>
+             <label class="yc-switch-label"><input type="checkbox" data-cf-bool="tlsDisableCustomFirstByte" ${cli.tlsDisableCustomFirstByte ? "checked" : ""} /><span>禁用首字节特征（disableCustomTLSFirstByte，增强公网端口复用穿透性）</span></label>
            </div>`
         )}
 
@@ -4307,7 +4311,7 @@
           "c5",
           STATE.openClientAccs,
           "05",
-          "全局元数据 (metadatas)、日志级别与附加 TOML",
+          "全局元数据、日志与附加 TOML",
           `<div class="yc-grid-2">
              <label class="yc-field">
                <span class="yc-field-label">全局 Metadatas (每行 Key=Value)</span>
@@ -4322,7 +4326,7 @@
 
         <div>
           <button type="button" class="yc-btn yc-btn-primary" id="cliStudioSaveFormBtn">
-            ${ctxCallbacks.isRemote ? "通过连接下发修改并远端热重载" : "保存客户端配置并热重载"}
+            ${ctxCallbacks.isRemote ? "通过连接下发并热重载" : "保存配置并热重载"}
           </button>
         </div>
       </div>`;
@@ -4345,7 +4349,7 @@
         </div>
         <textarea id="cliTomlTextarea" class="yc-toml-editor" spellcheck="false" aria-label="frpc.toml 实时双向编辑器">${esc(liveToml)}</textarea>
         <div class="yc-toml-foot">
-          <span>包含全局配置及全部已启用 [[proxies]] / [[visitors]]，支持直接手改代码后一键反向解析或保存。</span>
+          <span>包含全局配置与全部已启用 [[proxies]] / [[visitors]]。可以直接改代码，再点上方按钮写回表单或保存。</span>
         </div>
       </div>`;
 
@@ -4461,7 +4465,7 @@
         Object.assign(cli, out.client);
         STATE.cliTomlDirty = false;
         STATE.cliTomlRaw = "";
-        toast("已将 frpc.toml 反向解析同步回 UI 表单与隧道列表");
+        toast("已解析 frpc.toml，表单与隧道列表已同步");
         renderClientStudioSection(container, cli, ctxCallbacks);
       } catch (err) {
         toast(err.message, true);
@@ -4500,7 +4504,7 @@
             <img src="assets/k_41.webp" alt="" class="yc-dir-thumb" loading="lazy" decoding="async" />
             <div class="yc-dir-meta">
               <div class="yc-dir-title">02 · XTCP P2P 协同向导</div>
-              <div class="yc-dir-sub">跨无公网客户端一键打洞</div>
+              <div class="yc-dir-sub">无公网 IP 客户端一键打洞</div>
             </div>
           </button>
         </div>
@@ -4530,7 +4534,7 @@
       main.innerHTML = emptyStateHTML({
         sticker: "s_39.webp",
         title: "暂无实例拓扑节点",
-        desc: "先在「FRPS 服务端」或「FRPC 客户端」板块创建实例，此处会自动绘制实例之间的连接与远控关系。"
+        desc: "先在「服务端」或「客户端」板块创建实例。创建后，这里会自动画出实例之间的连接与远控关系。"
       });
       return;
     }
@@ -4553,7 +4557,7 @@
           ${
             remotes.length === 0
               ? `<div class="kfrp-mesh-placeholder">
-                   暂无已接入的 KurumiFrp 客户端实例；启动客户端连接至 <code>:${esc(srv.bindPort)}</code> 后这里会自动点亮。
+                   暂无已接入的客户端实例。启动一个客户端并连接到这里（<code>:${esc(srv.bindPort)}</code>）后，拓扑会自动出现。
                  </div>`
               : `<div class="yc-cards-grid">
                    ${remotes
@@ -4572,9 +4576,9 @@
                            </h4>
                            <div class="yc-work-route">${esc(srv.name)} ═══(受控连接)═══▶ ${esc(rc.clientName)}</div>
                            <div class="yc-tag-row">
-                             <span class="yc-tag">${esc(rc.hostname || "远端节点")}</span>
+                             <span class="yc-tag">${esc(rc.hostname || "远控节点")}</span>
                              ${rc.frpUser ? `<span class="yc-tag yc-tag-pink">user: ${esc(rc.frpUser)}</span>` : ""}
-                             <span class="yc-tag">映射数: ${esc(rc.proxyCount || 0)}</span>
+                             <span class="yc-tag">隧道数：${esc(rc.proxyCount || 0)}</span>
                            </div>
                          </div>
                          <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" data-topo-rc="${esc(srv.id)}::${esc(rc.clientId)}">
@@ -4592,7 +4596,7 @@
     if (STATE.clients.length > 0) {
       html += `
         <div class="yc-card">
-          <h3 style="margin:0 0 12px;font-family:var(--yc-serif);font-size:19px;">本机独立运行的 FRPC 客户端实例 (${STATE.clients.length})</h3>
+          <h3 style="margin:0 0 12px;font-family:var(--yc-serif);font-size:19px;">本机独立运行的 FRPC 客户端实例（${STATE.clients.length}）</h3>
           <div class="yc-cards-grid">
             ${STATE.clients
               .map((c, idx) => {
@@ -4706,14 +4710,14 @@
           <div>
             <h3 class="kfrp-wizard-title">跨客户端 XTCP 点对点直连协同向导</h3>
             <p class="kfrp-wizard-desc">
-              支持两种实战流程：① 通过你的服务端直接远控配置被访问端（如家里电脑 C），并生成配对片段供对端用户（如朋友电脑 E）在本地发起 P2P；② 若两端均由本服务端管控，可一键双端同步打通。
+              两种用法：一是通过服务端直接远控配置被访问端（如家里的电脑），并生成配对片段交给对端（如朋友的电脑）在本地发起 P2P；二是两端都由本服务端管控时，一键双端打通。
             </p>
           </div>
         </div>
 
         <div class="yc-grid-3">
           <label class="yc-field">
-            <span class="yc-field-label">协调中枢服务端 (FRPS)</span>
+            <span class="yc-field-label">协调中枢服务端（FRPS）</span>
             <select id="p2pSrvSel">
               ${
                 STATE.servers.length === 0
@@ -4738,7 +4742,7 @@
           </label>
 
           <label class="yc-field">
-            <span class="yc-field-label">被访问端 (服务提供方，如家里电脑 C)</span>
+            <span class="yc-field-label">被访问端（服务提供方，如家里电脑 C）</span>
             <select id="p2pHostSel">
               <option value="">仅生成配置片段（不自动远控下发）</option>
               ${remotes
@@ -4756,9 +4760,9 @@
           </label>
 
           <label class="yc-field">
-            <span class="yc-field-label">访问发起端 (如朋友电脑 E)</span>
+            <span class="yc-field-label">访问发起端（如朋友的电脑）</span>
             <select id="p2pVisitorSel">
-              <option value="">由对端用户在本地 WebUI 自行发起 (生成配对代码)</option>
+              <option value="">由对端在本地 WebUI 自行发起（生成配对代码）</option>
               ${remotes
                 .map((rc) => `<option value="${esc(rc.clientId)}" ${rc.clientId === draft.visitorClientId ? "selected" : ""}>同时远控下发至：${esc(rc.clientName)}</option>`)
                 .join("")}
@@ -4769,7 +4773,7 @@
             <input id="p2pVisitorPort" type="number" value="${esc(draft.visitorPort)}" min="1" max="65535" />
           </label>
           <label class="yc-field">
-            <span class="yc-field-label">共享打洞密钥 (secretKey)</span>
+            <span class="yc-field-label">共享打洞密钥（secretKey）</span>
             <input id="p2pSecret" type="text" value="${esc(draft.secretKey)}" />
           </label>
         </div>
@@ -4777,20 +4781,20 @@
         <div class="yc-check-row kfrp-wizard-checks">
           <label class="yc-switch-label">
             <input id="p2pKeepOpen" type="checkbox" ${draft.keepOpen ? "checked" : ""} />
-            <span>保持 P2P 通道常驻预热 (keepTunnelOpen = true)</span>
+            <span>P2P 通道常驻预热（keepTunnelOpen = true）</span>
           </label>
           <label class="yc-switch-label">
             <input id="p2pFallback" type="checkbox" ${draft.fallback ? "checked" : ""} />
-            <span>同时配置 STCP 自动回退保底通道 (严格对称型 NAT 下 800ms 无缝回退不断连)</span>
+            <span>同时配置 STCP 自动回退保底通道（严格对称型 NAT 下 800ms 无缝回退不断连）</span>
           </label>
           <label class="yc-switch-label">
             <input id="p2pOverwrite" type="checkbox" ${draft.overwrite ? "checked" : ""} />
-            <span>允许覆盖同名已有 P2P 规则 (默认重名时拦截保护)</span>
+            <span>允许覆盖同名 P2P 规则（默认重名拦截）</span>
           </label>
         </div>
 
         <button type="button" id="p2pExecuteBtn" class="yc-btn yc-btn-primary">
-          ⚡ 执行 P2P 协同下发并生成对端配对凭证
+          执行 P2P 下发并生成对端配对配置
         </button>
 
         ${
@@ -4800,12 +4804,12 @@
                    <strong class="kfrp-p2p-result-title">
                      配对就绪 · ${
                        STATE.lastP2PResult.hostApplied && STATE.lastP2PResult.visitorApplied
-                         ? "已双端远控自动下发并热重载！"
+                         ? "已双端下发并热重载"
                          : STATE.lastP2PResult.hostApplied
-                           ? "已下发被访问端，请将下方 Visitor 配置交给发起端本地导入"
+                           ? "已下发被访问端。请把下方 Visitor 配置交给发起端，在本地导入。"
                            : STATE.lastP2PResult.visitorApplied
-                             ? "已下发访问发起端，请确保被访问端也配置对应代理规则"
-                             : "已生成配对配置片段（未自动下发被访问端）"
+                             ? "已下发访问发起端。请确认被访问端也已配置对应隧道。"
+                             : "已生成配对配置片段，未自动下发被访问端。"
                      }
                    </strong>
                    <button type="button" class="yc-btn yc-btn-ghost-dark yc-btn-sm" id="copyP2PSnippetBtn">复制对端 TOML</button>
@@ -4877,7 +4881,7 @@
             }
           });
           STATE.lastP2PResult = res;
-          toast("P2P 协同编排已完成");
+          toast("P2P 编排完成");
           markViewSig("topology");
           await refreshState(true);
         } catch (err) {
@@ -4907,9 +4911,9 @@
         <div class="yc-side-heading"><span>应用与画廊目录</span></div>
         <div class="yc-dir-list">
           ${[
-            ["schemes", "s_30.webp", "01 · 多配置方案管理", "独立 JSON 方案与导入导出"],
+            ["schemes", "s_30.webp", "01 · 多配置方案管理", "独立 JSON 配置方案与导入导出"],
             ["updates", "s_32.webp", "02 · 原画包与核心热更新", "GitHub 原画拉取 · FRP & 本体升级"],
-            ["gallery", "s_19.webp", "03 · 约战 4K 与动图画廊", "39 项新精选 + 6 动图 + 经典馆藏"],
+            ["gallery", "s_19.webp", "03 · 约战 4K 与动图画廊", "39 项精选 + 6 段动图 + 经典馆藏"],
             ["security", "s_33.webp", "04 · 面板端口与账户安全", "服务端口修改 · 四项改密 · 后台控制"]
           ]
             .map(
@@ -4951,12 +4955,12 @@
       <div class="yc-card">
         <div class="kfrp-pane-head">
           <div>
-            <h3 class="kfrp-pane-title">独立工作区配置方案 (data/configs/*.json)</h3>
-            <span class="kfrp-pane-sub">支持在同一软件内保存多套互不干扰的服务端/客户端环境方案，零磨损按需切换。</span>
+            <h3 class="kfrp-pane-title">独立工作区配置方案（data/configs/*.json）</h3>
+            <span class="kfrp-pane-sub">在同一软件内保存多套互不干扰的服务端与客户端环境，随时切换，互不影响。</span>
           </div>
           <div class="kfrp-pane-actions">
             <button type="button" class="yc-btn yc-btn-primary yc-btn-sm" id="newSchemeModalBtn">+ 新建配置方案</button>
-            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="importSchemeJsonBtn">导入方案 JSON</button>
+            <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="importSchemeJsonBtn">导入配置方案 JSON</button>
             <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" id="exportSchemeJsonBtn">导出当前 JSON</button>
           </div>
         </div>
@@ -4965,7 +4969,7 @@
             ? emptyStateHTML({
                 sticker: "s_30.webp",
                 title: "还没有任何配置方案文件",
-                desc: "配置方案是保存在 data/configs/ 下的一整套服务端与客户端定义。点「+ 新建配置方案」从空白方案开始，或导入一份已有的 JSON。",
+                desc: "配置方案是 data/configs/ 下的一整套服务端与客户端定义。点「+ 新建配置方案」从空白开始，或导入已有的 JSON 文件。",
                 actionId: "emptyNewSchemeBtn",
                 actionLabel: "+ 新建第一个配置方案"
               })
@@ -4973,14 +4977,14 @@
           <table class="yc-table">
             <caption class="kfrp-sr-only">data/configs 下的工作区配置方案列表</caption>
             <thead>
-              <tr><th scope="col">方案名称</th><th scope="col">文件名</th><th scope="col">FRPS / FRPC 数量</th><th scope="col">最近更新</th><th scope="col">操作</th></tr>
+              <tr><th scope="col">配置方案名称</th><th scope="col">文件名</th><th scope="col">FRPS / FRPC 数量</th><th scope="col">最近更新</th><th scope="col">操作</th></tr>
             </thead>
             <tbody>
               ${STATE.configFiles
                 .map(
                   (f) => `
                 <tr>
-                  <td data-label="方案名称"><strong>${esc(f.displayName)}</strong> ${f.active ? `<span class="yc-tag yc-tag-ok">当前启用</span>` : ""}</td>
+                  <td data-label="配置方案名称"><strong>${esc(f.displayName)}</strong> ${f.active ? `<span class="yc-tag yc-tag-ok">当前启用</span>` : ""}</td>
                   <td data-label="文件名"><code>${esc(f.fileName)}</code></td>
                   <td data-label="实例数量">${esc(f.serverCount || 0)} 服务端 / ${esc(f.clientCount || 0)} 客户端</td>
                   <td data-label="最近更新" class="kfrp-mono-cell">${esc((f.updated || "").slice(0, 19).replace("T", " "))}</td>
@@ -5010,12 +5014,12 @@
            <button type="button" class="kfrp-icon-btn" data-modal-close aria-label="关闭对话框">✕</button>
          </div>
          <label class="yc-field">
-           <span class="yc-field-label">方案英文/中文文件名标识</span>
+           <span class="yc-field-label">配置方案文件名</span>
            <input id="nsSlug" type="text" placeholder="如 lab-mesh" />
          </label>
          <label class="yc-field">
-           <span class="yc-field-label">方案显示名称</span>
-           <input id="nsTitle" type="text" placeholder="如 实验室联调方案" />
+           <span class="yc-field-label">配置方案显示名称</span>
+           <input id="nsTitle" type="text" placeholder="如 实验室联调配置" />
          </label>
          <div class="yc-modal-foot">
            <button type="button" class="yc-btn yc-btn-outline" data-modal-close>取消</button>
@@ -5048,7 +5052,7 @@
 
     main.querySelector("#newSchemeModalBtn").addEventListener("click", async (e) => {
       // #45 新建方案会切换当前方案：先过未保存守卫，再开弹窗（避免两个模态框互相顶掉）
-      if (!(await ensureNoDirtyChanges("新建并切换到新方案"))) return;
+      if (!(await ensureNoDirtyChanges("新建并切换配置方案"))) return;
       openNewScheme();
     });
 
@@ -5060,17 +5064,17 @@
            <button type="button" class="kfrp-icon-btn" data-modal-close aria-label="关闭对话框">✕</button>
          </div>
          <label class="yc-field">
-           <span class="yc-field-label">选择导出的 JSON 方案文件</span>
+           <span class="yc-field-label">选择导出的 JSON 配置文件</span>
            <input id="impJsonFile" type="file" accept=".json,application/json" />
          </label>
          <label class="yc-field">
-           <span class="yc-field-label">保存方案文件名 (留空自动按原文件名保存)</span>
+           <span class="yc-field-label">保存文件名（留空则沿用原文件名）</span>
            <input id="impJsonSlug" type="text" placeholder="如 backup-prod" />
          </label>
          <div class="yc-check-row kfrp-modal-check">
            <label class="yc-switch-label">
              <input id="impJsonActivate" type="checkbox" checked />
-             <span>导入后立即切换启用该方案</span>
+             <span>导入后立即切换启用该配置方案</span>
            </label>
          </div>
          <div class="yc-modal-foot">
@@ -5106,7 +5110,7 @@
                 });
                 closeModal();
                 resetDrafts();
-                toast("已成功导入工作区配置方案");
+                toast("配置方案已导入");
                 await refreshState(true);
               } catch (err) {
                 toast("导入 JSON 失败：" + err.message, true);
@@ -5131,7 +5135,7 @@
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          toast("已导出当前配置方案 JSON");
+          toast("配置方案已导出");
         } catch (err) {
           toast(err.message, true);
         }
@@ -5158,11 +5162,11 @@
     main.querySelectorAll("[data-del-cfg]").forEach((b) => {
       b.addEventListener("click", async () => {
         const fn = b.dataset.delCfg;
-        if (fn === STATE.activeConfigFile && !(await ensureNoDirtyChanges("删除当前启用的方案"))) return;
-        confirmModal("删除配置方案", `确定删除方案文件「${fn}」吗？删除只影响该 .json 文件，其他方案不受影响，但不可恢复。`, "确认删除", async () => {
+        if (fn === STATE.activeConfigFile && !(await ensureNoDirtyChanges("删除当前启用的配置方案"))) return;
+        confirmModal("删除配置方案", `确定删除配置方案文件「${fn}」吗？删除只影响该 .json 文件，其他配置方案不受影响，删除后无法恢复。`, "确认删除", async () => {
           try {
             await apiFetch("/api/configs/delete", { method: "POST", body: { fileName: fn } });
-            toast("已删除方案文件");
+            toast("配置方案已删除");
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -5183,33 +5187,33 @@
             <div class="kfrp-banner-row">
               <h3 class="kfrp-banner-title">WebUI 视觉素材画质与 GitHub 原画质包</h3>
               <span class="yc-hd-pill ${clsIf(isHD, "yc-hd-pill-hd", "yc-hd-pill-std")}">
-                ${isHD ? "★ 当前生效：GitHub 原画质 (HD)" : "当前生效：内置轻量压缩 (WebP)"}
+                ${isHD ? "★ 当前生效：GitHub 原画质（HD）" : "当前生效：内置轻量压缩（WebP）"}
               </span>
             </div>
             <p class="kfrp-banner-sub">
-              安装包默认仅内嵌轻量压缩 WebP（共 <code>${formatBytes(hd.embeddedBytes || 2450000)}</code>）以保持极速启动与小巧体积；你可以随时从仓库
+              安装包默认只内置轻量压缩 WebP（共 <code>${formatBytes(hd.embeddedBytes || 2450000)}</code>）以保持启动快、体积小；可以随时从仓库
               <code>${esc(hd.sourceRepo || "Presikid/KurumiFrp")}/${esc(hd.sourcePath || "assets/material/webui_v094")}</code>
-              一键按需拉取无损级高清原画与高分透明贴纸包（逐张 SHA-256 校验，本地按需覆盖，无需重启服务）。
+              一键拉取无损高清原画与高分透明贴纸包（逐张 SHA-256 校验，本地按需覆盖，无需重启服务）。
             </p>
           </div>
           <div class="yc-hd-tier-switch" role="group" aria-label="画质档位切换">
             <button type="button" class="yc-hd-tier-btn ${clsIf(!isHD, "is-active")}" data-hd-mode="embedded" ${hd.downloading ? "disabled" : ""}>
-              内置压缩画质 (${formatBytes(hd.embeddedBytes || 2450000)})
+              内置压缩画质（${formatBytes(hd.embeddedBytes || 2450000)}）
             </button>
             <button type="button" class="yc-hd-tier-btn ${clsIf(isHD, "is-active-hd")}" data-hd-mode="hd" ${!hd.installed || hd.downloading ? "disabled title='请先从 GitHub 拉取原画包'" : ""}>
-              GitHub 原画质 (${hd.installed ? formatBytes(hd.installedBytes) : "未拉取"})
+              GitHub 原画质（${hd.installed ? formatBytes(hd.installedBytes) : "未拉取"}）
             </button>
           </div>
         </div>
 
         <div class="yc-grid-2" style="margin-top:14px;gap:12px;">
           <div class="kfrp-stat-box">
-            <div class="kfrp-stat-label">默认内嵌压缩方案 (随软件自带)</div>
+            <div class="kfrp-stat-label">默认内嵌压缩画质（随软件自带）</div>
             <div class="kfrp-stat-value">${esc(hd.expectedCount || 35)} 张轻量 WebP · ${formatBytes(hd.embeddedBytes || 2450000)}</div>
             <div class="kfrp-stat-note" style="color:var(--kfrp-ok);">零外网依赖 · 开箱即用</div>
           </div>
           <div class="kfrp-stat-box">
-            <div class="kfrp-stat-label">GitHub 仓库原画质素材包 (${esc(hd.sourceRef || "main")})</div>
+            <div class="kfrp-stat-label">GitHub 仓库原画质素材包（${esc(hd.sourceRef || "main")}）</div>
             <div class="kfrp-stat-value">
               ${hd.installed ? `已就绪 ${esc(hd.installedCount)} / ${esc(hd.expectedCount || 35)} 张 · ${formatBytes(hd.installedBytes)}` : "本地尚未下载原画包"}
             </div>
@@ -5223,12 +5227,12 @@
           hd.downloading
             ? `<div class="kfrp-subcard is-accent" style="margin-top:14px;">
                  <div class="kfrp-split" style="align-items:center;font-size:12.5px;font-weight:600;color:var(--kfrp-ink);">
-                   <span id="kfrpHdProgressText">正在拉取并校验 GitHub 原画包：${esc(hd.progressFiles || 0)} / ${esc(hd.progressTotal || 35)} 张 (${esc(pct)}%) ${hd.currentAsset ? "· " + esc(hd.currentAsset) : ""}</span>
+                   <span id="kfrpHdProgressText">正在拉取并校验 GitHub 原画包：${esc(hd.progressFiles || 0)} / ${esc(hd.progressTotal || 35)} 张（${esc(pct)}%） ${hd.currentAsset ? "· " + esc(hd.currentAsset) : ""}</span>
                    <span>${formatBytes(hd.progressBytes)} / ${hd.expectedBytes ? formatBytes(hd.expectedBytes) : "计算中"}</span>
                  </div>
                  <div class="yc-progress-track"><div class="yc-progress-fill" id="kfrpHdProgressFill" style="width:${esc(pct)}%;"></div></div>
                  <div style="display:flex;justify-content:flex-end;margin-top:6px;">
-                   <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" data-hd-cancel>取消拉取 (保留已下载项)</button>
+                   <button type="button" class="yc-btn yc-btn-outline yc-btn-sm" data-hd-cancel>取消拉取（保留已下载项）</button>
                  </div>
                </div>`
             : ""
@@ -5242,12 +5246,12 @@
 
         <div class="kfrp-action-row">
           <button type="button" class="yc-btn yc-btn-primary" data-hd-pull ${hd.downloading ? "disabled" : ""}>
-            ${hd.installed ? "重新校验 / 同步 GitHub 原画包" : "⬇ 从 GitHub 仓库拉取原画质素材包"}
+            ${hd.installed ? "重新校验 / 同步 GitHub 原画包" : "从 GitHub 仓库拉取原画质素材包"}
           </button>
           ${
             hd.installed
               ? `<button type="button" class="yc-btn yc-btn-outline" data-hd-purge ${hd.downloading ? "disabled" : ""}>
-                   清理本地原画缓存 (切回内置压缩包)
+                   清理本地原画缓存（切回内置压缩包）
                  </button>`
               : ""
           }
@@ -5266,7 +5270,7 @@
             if (proxyEl) body.proxyURL = proxyEl.value;
             const st = await apiFetch("/api/assets/hd/pull", { method: "POST", body });
             STATE.hdAssets = Object.assign({}, STATE.hdAssets, st || {});
-            toast("已开始从 GitHub 仓库并发拉取原画质素材包…");
+            toast("已开始从 GitHub 拉取原画质素材包…");
             syncHDAssetPoll();
             renderActiveView(true);
           } catch (err) {
@@ -5336,22 +5340,22 @@
       ${buildHDAssetPackCardHTML()}
 
       <div class="yc-card">
-        <div class="kfrp-pane-head"><h3 class="kfrp-pane-title">内置核心状态与一键无缝热更新</h3></div>
+        <div class="kfrp-pane-head"><h3 class="kfrp-pane-title">内置核心状态与热更新</h3></div>
         <div class="yc-grid-2" style="margin-bottom:16px;">
           <div class="kfrp-stat-box">
             <div class="kfrp-stat-label">KurumiFrp 当前版本</div>
             <div class="kfrp-stat-value">v${esc(STATE.version)}</div>
-            ${chk && chk.app ? `<div class="kfrp-stat-note" style="color:${chk.app.hasUpdate ? "var(--kfrp-crimson-soft)" : "var(--kfrp-ok)"};">最新构建: v${esc(chk.app.latest)} ${chk.app.error ? "· " + esc(chk.app.error) : ""}</div>` : ""}
+            ${chk && chk.app ? `<div class="kfrp-stat-note" style="color:${chk.app.hasUpdate ? "var(--kfrp-crimson-soft)" : "var(--kfrp-ok)"};">最新构建：v${esc(chk.app.latest)} ${chk.app.error ? "· " + esc(chk.app.error) : ""}</div>` : ""}
           </div>
           <div class="kfrp-stat-box">
             <div class="kfrp-stat-label">上游官方 fatedier/frp 核心</div>
             <div class="kfrp-stat-value">frps ${esc(core.frpsVersion || "未检测")} / frpc ${esc(core.frpcVersion || "未检测")}</div>
-            <div class="kfrp-stat-note">来源: <code>${esc(core.coreSource || "bundled")}</code></div>
+            <div class="kfrp-stat-note">来源：<code>${esc(core.coreSource || "bundled")}</code></div>
           </div>
         </div>
 
         <label class="yc-field">
-          <span class="yc-field-label">GitHub 下载代理 (同时供原画包拉取与核心升级使用，留空自动识别系统代理 ${STATE.systemProxy ? esc(STATE.systemProxy) : ""})</span>
+          <span class="yc-field-label">GitHub 下载代理（同时供原画包拉取与核心升级使用，留空自动识别系统代理 ${STATE.systemProxy ? esc(STATE.systemProxy) : ""}）</span>
           <div class="kfrp-field-row">
             <input id="updProxyInput" type="text" value="${esc(STATE.updateProxy || "")}" placeholder="如 http://127.0.0.1:2080 或 socks5://127.0.0.1:10808" />
             <button type="button" class="yc-btn yc-btn-outline" id="btnSaveUpdProxy">保存代理</button>
@@ -5404,7 +5408,7 @@
               method: "POST",
               body: { proxyURL: main.querySelector("#updProxyInput").value }
             });
-            toast(`官方 FRP 核心热替换成功，已自动恢复 ${res.restarted || 0} 个运行实例！`);
+            toast(`FRP 核心已热替换，已自动恢复 ${res.restarted || 0} 个运行实例`);
             await refreshState(true);
           } catch (err) {
             toast(err.message, true);
@@ -5423,7 +5427,7 @@
               method: "POST",
               body: { proxyURL: main.querySelector("#updProxyInput").value }
             });
-            toast(`已启动 v${res.targetVersion} 静默升级，稍后自动重连…`);
+            toast(`已开始升级到 v${res.targetVersion}，完成后会自动重连…`);
           } catch (err) {
             toast(err.message, true);
           }
@@ -5477,7 +5481,7 @@
          <img src="${assetUrl(art.src)}" alt="${esc(art.title)}" class="kfrp-lightbox-img" loading="lazy" decoding="async" />
        </div>
        <div class="yc-modal-foot">
-         ${heroIdx >= 0 ? `<button type="button" id="setHeroNowBtn" class="yc-btn yc-btn-primary">设为主舞台当前展示壁纸</button>` : ""}
+         ${heroIdx >= 0 ? `<button type="button" id="setHeroNowBtn" class="yc-btn yc-btn-primary">设为总览当前背景</button>` : ""}
          <button type="button" class="yc-btn yc-btn-outline" data-modal-close>返回画廊</button>
        </div>`,
       (dlg) => {
@@ -5526,7 +5530,7 @@
       <div class="yc-hd-banner">
         <div>
           <div class="kfrp-banner-row">
-            <strong class="kfrp-banner-title">画廊当前渲染画质：${isHD ? "GitHub 原画质素材包 (HD 无损级原图)" : "内置轻量压缩包 (标准 WebP)"}</strong>
+            <strong class="kfrp-banner-title">画廊当前渲染画质：${isHD ? "GitHub 原画质素材包（HD 无损级原图）" : "内置轻量压缩包（标准 WebP）"}</strong>
             <span class="yc-hd-pill ${clsIf(isHD, "yc-hd-pill-hd", "yc-hd-pill-std")}${clsIf(isHD, "", " kfrp-pill-dim")}">
               ${isHD ? "HD ACTIVE · " + formatBytes(hd.installedBytes) : "EMBEDDED · " + formatBytes(hd.embeddedBytes || 2450000)}
             </span>
@@ -5534,7 +5538,7 @@
           <div class="kfrp-banner-sub"${hd.downloading ? ' id="kfrpGalleryProgressText"' : ""}>
             ${
               hd.downloading
-                ? `正在从 GitHub 仓库拉取原画：${esc(hd.progressFiles)} / ${esc(hd.progressTotal || 35)} (${esc(pct)}%) ${hd.currentAsset ? "· " + esc(hd.currentAsset) : ""}`
+                ? `正在从 GitHub 仓库拉取原画：${esc(hd.progressFiles)} / ${esc(hd.progressTotal || 35)} （${esc(pct)}%） ${hd.currentAsset ? "· " + esc(hd.currentAsset) : ""}`
                 : hd.installed
                   ? "本地已缓存全部 GitHub 原画与透明贴纸，可随时一键切换对比清晰度。"
                   : "默认使用内置压缩图以节省安装包体积；点击右侧按钮即可从 GitHub 仓库拉取原画质素材包。"
@@ -5548,7 +5552,7 @@
                    ${isHD ? "切回内置压缩画质" : "启用 GitHub 原画质"}
                  </button>`
               : `<button type="button" class="yc-btn yc-btn-primary yc-btn-sm" data-hd-pull ${hd.downloading ? "disabled" : ""}>
-                   ${hd.downloading ? "拉取中 (" + esc(pct) + "%)…" : "⬇ 从 GitHub 拉取原画质包"}
+                   ${hd.downloading ? "拉取中（" + esc(pct) + "%）…" : "从 GitHub 拉取原画质包"}
                  </button>`
           }
           <button type="button" class="yc-btn yc-btn-outline yc-btn-sm kfrp-btn-on-dark" id="btnJumpHDSettings">
@@ -5560,17 +5564,17 @@
       <div class="yc-card">
         <div class="kfrp-pane-head">
           <div>
-            <h3 class="kfrp-pane-title">《约会大作战》× 时崎狂三精选画廊 (在线 74 项 · 另归档 26 张 4K/2K 储备原画)</h3>
-            <span class="kfrp-pane-sub">已接入 39 项 Sunburst 4K/2K/透明立绘与 12 帧无缝循环动图（仓库 <code>assets/material/sunburst_dal/</code> 完整归档全部 65 项保留精品）。</span>
+            <h3 class="kfrp-pane-title">《约会大作战》× 时崎狂三精选画廊（在线 74 项 · 另归档 26 张 4K/2K 原画）</h3>
+            <span class="kfrp-pane-sub">已接入 39 项 Sunburst 4K/2K 原画与透明插画，以及 12 段无缝循环动图（仓库 <code>assets/material/sunburst_dal/</code> 共归档 65 项）。</span>
           </div>
           <div class="kfrp-filter-row" role="group" aria-label="画廊分类筛选">
             ${[
-              ["sunburst", "★ Sunburst 新精选 (39)"],
-              ["gif", "动态循环动图 (6)"],
-              ["16:9", "16:9 主舞台与顶栏 (27)"],
-              ["3:4", "3:4 竖版立绘卡 (22)"],
-              ["1:1", "1:1 透明贴纸 (14)"],
-              ["all", "全部在线馆藏 (74)"]
+              ["sunburst", "★ Sunburst 新精选（39）"],
+              ["gif", "动态循环动图（6）"],
+              ["16:9", "16:9 总览与顶栏（27）"],
+              ["3:4", "3:4 竖版实例卡（22）"],
+              ["1:1", "1:1 透明贴纸（14）"],
+              ["all", "全部在线馆藏（74）"]
             ]
               .map(
                 ([k, l]) =>
@@ -5712,24 +5716,24 @@
         <!-- Card 1: Panel Service Port & Bind Scope Settings -->
         <div class="yc-card">
           <div class="kfrp-pane-head">
-            <h3 class="kfrp-pane-title">面板服务端口与监听设置</h3>
+            <h3 class="kfrp-pane-title">面板端口与监听设置</h3>
             <span class="yc-tag yc-tag-ok">当前监听：${esc(p.listenAddr || pd.bindHost + ":" + pd.port)}</span>
           </div>
           <p class="kfrp-pane-desc">
-            修改后会先检测目标端口可用性，再立即<strong>零停机热切换</strong>面板服务端口（运行中的 <code>frps</code> / <code>frpc</code> 隧道不会中断），并持久化到 <code>data/panel_settings.json</code>，重启后继续生效。
+            修改后会先检测目标端口是否可用，再立刻切换面板端口（运行中的 <code>frps</code> / <code>frpc</code> 隧道不会中断），并写入 <code>data/panel_settings.json</code>，重启后继续生效。
           </p>
 
           <div class="yc-field">
-            <label class="yc-field-label" for="panelPortInput">面板服务端口 (1 ~ 65535)</label>
+            <label class="yc-field-label" for="panelPortInput">面板服务端口（1~65535）</label>
             <input id="panelPortInput" type="number" min="1" max="65535" step="1" value="${esc(pd.port)}" placeholder="默认 9000" />
           </div>
 
           <div class="yc-field">
             <label class="yc-field-label" for="panelBindHostSelect">面板监听网卡范围</label>
             <select id="panelBindHostSelect">
-              <option value="127.0.0.1" ${curHost === "127.0.0.1" ? "selected" : ""}>仅本机回环访问 (127.0.0.1 · 桌面端安全默认)</option>
-              <option value="0.0.0.0" ${curHost === "0.0.0.0" ? "selected" : ""}>允许局域网与公网访问 (0.0.0.0 · 云服务器远程访问)</option>
-              ${!isStandardHost ? `<option value="${esc(curHost)}" selected>保持当前自定义网卡 (${esc(curHost)})</option>` : ""}
+              <option value="127.0.0.1" ${curHost === "127.0.0.1" ? "selected" : ""}>仅本机回环访问（127.0.0.1 · 桌面端安全默认）</option>
+              <option value="0.0.0.0" ${curHost === "0.0.0.0" ? "selected" : ""}>允许局域网与公网访问（0.0.0.0，云服务器用）</option>
+              ${!isStandardHost ? `<option value="${esc(curHost)}" selected>保持当前自定义网卡（${esc(curHost)}）</option>` : ""}
             </select>
           </div>
 
@@ -5737,7 +5741,7 @@
 
           <div class="kfrp-action-row">
             <button type="button" class="yc-btn yc-btn-primary" id="panelSavePortBtn">保存并切换面板端口</button>
-            <button type="button" class="yc-btn yc-btn-danger" id="secQuitDaemonBtn">优雅停止后台服务并退出</button>
+            <button type="button" class="yc-btn yc-btn-danger" id="secQuitDaemonBtn">停止服务并退出程序</button>
           </div>
         </div>
 
@@ -5771,7 +5775,7 @@
 
           <div class="yc-field">
             <label class="yc-field-label" for="secNewUser">新用户名 <span class="kfrp-field-required">*</span></label>
-            <input id="secNewUser" type="text" maxlength="64" autocomplete="username" value="${esc(sec.newUser)}" placeholder="请输入新管理员用户名 (1~64 位，不含空格)" />
+            <input id="secNewUser" type="text" maxlength="64" autocomplete="username" value="${esc(sec.newUser)}" placeholder="请输入新管理员用户名（1~64 位，不含空格）" />
           </div>
 
           <div class="yc-field">
@@ -5922,7 +5926,7 @@
         const notice = main.querySelector("#panelPortNotice");
 
         if (!Number.isInteger(rawPort) || rawPort < 1 || rawPort > 65535) {
-          toast("请输入 1 ~ 65535 之间的有效端口号", true);
+          toast("请输入 1~65535 之间的有效端口号", true);
           portEl.focus();
           return;
         }
@@ -5951,7 +5955,7 @@
             if (isReverseProxyHTTPS) {
               const actualAddr = (res.panel && res.panel.listenAddr) || bindHost + ":" + newPort;
               renderPanelPortNotice(notice, [
-                { text: "✓ 后端监听已热切换至 " },
+                { text: "✓ 后端监听已切换至 " },
                 { tag: "code", text: actualAddr },
                 { text: "（当前通过无端口 HTTPS 反向代理访问，请同步更新反代上游端口）。" }
               ]);
@@ -5967,7 +5971,7 @@
                 nextURL = `${window.location.protocol}//${targetHost}:${newPort}/`;
               }
               renderPanelPortNotice(notice, [
-                { text: "✓ 面板端口已平滑切换，新访问地址：" },
+                { text: "✓ 面板端口已切换，新访问地址：" },
                 { tag: "a", href: nextURL, text: nextURL },
                 { text: "（正在自动跳转…）" }
               ]);
@@ -5994,7 +5998,7 @@
         async () => {
           try {
             await apiFetch("/api/quit", { method: "POST" });
-            toast("KurumiFrp 后台进程已优雅停止");
+            toast("后台服务已停止");
           } catch (err) {
             toast(err.message, true);
           }
@@ -6009,13 +6013,13 @@
     const isPicked = (a) => currentAsset === "k_" + a.id;
     openModal(
       `<div class="yc-modal-head">
-         <h3 class="yc-modal-title">选择实例卡片狂三竖版立绘 (3:4 精选)</h3>
+         <h3 class="yc-modal-title">选择实例卡插画（3:4 竖版）</h3>
          <button type="button" class="kfrp-icon-btn" data-modal-close aria-label="关闭对话框">✕</button>
        </div>
        <div class="yc-gallery-wall kfrp-cover-wall">
          ${PORTRAIT_COVERS.map(
            (a, i) => `
-           <div class="yc-gallery-tile${clsIf(isPicked(a), " is-selected")}" data-pick-cover="k_${esc(a.id)}" role="button" tabindex="0" aria-label="选用立绘 ${esc(a.title)}">
+           <div class="yc-gallery-tile${clsIf(isPicked(a), " is-selected")}" data-pick-cover="k_${esc(a.id)}" role="button" tabindex="0" aria-label="选用插画 ${esc(a.title)}">
              <div class="yc-framed-portrait kfrp-cover-frame">
                <img src="${assetUrl(a.src)}" alt="${esc(a.title)}" loading="lazy" decoding="async" />
                <span class="yc-portrait-num">${pad2(i + 1)}</span>
@@ -6098,7 +6102,7 @@
                 STATE.selectedClientId = res.id || STATE.selectedClientId;
                 STATE.clientDraft = null;
               }
-              toast("TOML 配置已完整解析并导入！");
+              toast("TOML 已解析并导入");
               await refreshState(true);
             } catch (err) {
               toast(err.message, true);
@@ -6234,7 +6238,7 @@
           <div class="kfrp-log-head-left">
             <img src="${assetUrl("assets/" + (isRunning ? "k_54.webp" : "k_59.webp"))}" alt="" class="kfrp-log-avatar" loading="lazy" decoding="async" />
             <div>
-              <strong class="kfrp-log-title">实例实时运行日志 (敏感密钥自动脱敏 · ANSI 已净化)</strong>
+              <strong class="kfrp-log-title">实例运行日志（敏感密钥已脱敏，ANSI 已净化）</strong>
               <div class="kfrp-log-status" id="kfrpLogStatus" role="status" aria-live="polite">正在连接日志流…</div>
             </div>
           </div>
@@ -6286,7 +6290,7 @@
         box.replaceChildren();
         const row = document.createElement("div");
         row.className = "kfrp-log-line kfrp-log-line-err";
-        row.textContent = "读取日志失败：" + err.message + "（可点右上「复制日志」前先确认实例是否在运行，或稍后重试）";
+        row.textContent = "读取日志失败：" + err.message + "。请确认实例正在运行后重试。";
         box.appendChild(row);
       }
     }
@@ -6302,7 +6306,7 @@
       if (STATE.frpsMode === "remoteClient" && STATE.remoteTarget) {
         const btn = document.getElementById("cliStudioSaveFormBtn");
         if (btn) btn.click();
-        else toast("远端控制台没有可保存的表单");
+        else toast("远控面板没有可保存的表单");
       } else if (STATE.frpsSubTab === "studio") {
         const btn = document.getElementById("srvTomlSaveBtn");
         if (STATE.srvTomlDirty && btn) btn.click();
@@ -6326,10 +6330,10 @@
         const btn = document.getElementById("btnSaveUpdProxy");
         if (btn) btn.click();
       } else {
-        toast("当前页面没有需要保存的内容");
+        toast("当前没有可保存的内容");
       }
     } else {
-      toast("当前页面没有需要保存的内容");
+      toast("当前没有可保存的内容");
     }
   }
 
@@ -6410,7 +6414,7 @@
         try {
           await apiFetch("/api/logout", { method: "POST" });
         } catch (_e) {}
-        enterLoginGate("您已安全退出控制台");
+        enterLoginGate("已退出登录");
       });
     });
 

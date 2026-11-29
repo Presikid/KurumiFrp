@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KurumiFrp · 全量 FRP 控制台与跨实例远控中心</title>
+  <title>KurumiFrp · FRP 服务端与客户端控制台</title>
   <link rel="icon" type="image/webp" href="assets/s_31.webp" />
-  <meta name="theme-color" content="#0b0910" />
+  <meta name="theme-color" content="#fbfefd" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -16,10 +16,10 @@
     <div class="yc-login-scrim" aria-hidden="true"></div>
     <div class="yc-login-shell">
       <div class="yc-login-showcase">
-        <span class="yc-eyebrow">KURUMIFRP · OFFICIAL FRP V1 ENGINE</span>
+        <span class="yc-eyebrow">KURUMIFRP · FRP 控制台</span>
         <h1 class="yc-serif-hero">KurumiFrp</h1>
         <p class="yc-login-lead">
-          原生覆盖 <code>frps</code> 与 <code>frpc</code> 全量配置能力，支持 UI 表单与代码配置文件双向实时同步，以及基于连接关系的跨实例远控与 P2P 隧道编排。
+          管理 <code>frps</code> 服务端与 <code>frpc</code> 客户端：表单与 TOML 双向同步、隧道与插件全参数、基于连接关系的跨实例远控与 P2P 隧道。
         </p>
         <div class="yc-login-slide-caption" id="loginSlideCaption">01 · 古典藏书阁斜阳</div>
       </div>
@@ -28,7 +28,7 @@
         <div class="yc-login-card-head">
           <img src="assets/s_36.webp" alt="" class="yc-login-avatar" decoding="async" />
           <div>
-            <div class="yc-login-kicker">AUTHENTICATION REQUIRED</div>
+            <div class="yc-login-kicker">管理员登录</div>
             <h2 class="yc-login-title">控制台安全登录</h2>
           </div>
         </div>
@@ -53,7 +53,7 @@
           进入 KurumiFrp 控制台
         </button>
         <div class="yc-login-foot">
-          <span id="loginVersionBadge">v0.9.11</span>
+          <span id="loginVersionBadge">v0.10.0</span>
           <span>未登录状态下所有实例与配置接口均严格锁定</span>
         </div>
       </form>
@@ -69,11 +69,11 @@
         <span class="kfrp-nav-toggle-bar" aria-hidden="true"></span>
       </button>
 
-      <div class="yc-brand" data-nav="home" role="button" tabindex="0" aria-label="返回主舞台">
+      <div class="yc-brand" data-nav="home" role="button" tabindex="0" aria-label="返回总览">
         <img src="assets/s_31.webp" alt="" class="yc-brand-avatar" decoding="async" />
         <div class="yc-brand-text">
           <span class="yc-brand-name">KurumiFrp</span>
-          <span id="topVersionBadge" class="yc-brand-ver">v0.9.11</span>
+          <span id="topVersionBadge" class="yc-brand-ver">v0.10.0</span>
         </div>
       </div>
 
@@ -85,7 +85,7 @@
         </div>
         <button type="button" class="yc-nav-item is-active" data-nav="home">
           <span class="yc-nav-en">HOME</span>
-          <span class="yc-nav-zh">主舞台</span>
+          <span class="yc-nav-zh">总览</span>
         </button>
         <button type="button" class="yc-nav-item" data-nav="frps">
           <span class="yc-nav-en">FRPS</span>
@@ -129,10 +129,10 @@
         <div class="yc-home-scrim" aria-hidden="true"></div>
 
         <div class="yc-home-center">
-          <div class="yc-home-kicker">CONNECTION-DRIVEN FRP V1 ORCHESTRATOR</div>
+          <div class="yc-home-kicker">FRP SERVER · CLIENT · REMOTE CONTROL</div>
           <h1 class="yc-home-title">KurumiFrp</h1>
           <p class="yc-home-subtitle">
-            服务端与客户端分板块精细化治理 · 100% 官方配置参数 UI 原生覆盖 · 实时双向 TOML 同步 · 基于连接的跨实例远控与 P2P 直连
+            服务端与客户端分开管理，官方配置参数全部可视化；表单与 TOML 实时双向同步；已连接的实例可直接远控，支持 XTCP P2P 直连。
           </p>
           <div id="homeMetricsBar" class="yc-home-metrics"></div>
         </div>
@@ -167,10 +167,10 @@
       <section id="viewFrps" class="yc-view yc-editorial-page" hidden aria-labelledby="heroFrpsTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">FRPS SERVER &amp; CONNECTED CLIENTS</span>
-            <h2 class="yc-hero-zh" id="heroFrpsTitle">FRPS 服务端与接入实例远控</h2>
+            <span class="yc-hero-en">FRPS 服务端</span>
+            <h2 class="yc-hero-zh" id="heroFrpsTitle">服务端实例与接入客户端</h2>
             <p class="yc-hero-desc">
-              独立管理本机所有 <code>frps</code> 服务端实例（覆盖监听、虚拟主机、OIDC/Token 鉴权、QUIC/TLS、SSH 隧道网关、HTTP 插件与连接限流看板），并可直接通过已建立的实例连接远控任意接入的 <code>frpc</code> 客户端配置。
+              管理本机全部 <code>frps</code> 实例：监听、虚拟主机、OIDC/Token 鉴权、QUIC/TLS、SSH 隧道网关、HTTP 插件与连接限流。已连入的 <code>frpc</code> 客户端可直接远控其配置。
             </p>
             <div class="yc-hero-toolbar">
               <button type="button" id="btnNewServer" class="yc-btn yc-btn-primary">+ 新建 FRPS 服务端实例</button>
@@ -190,10 +190,10 @@
       <section id="viewFrpc" class="yc-view yc-editorial-page" hidden aria-labelledby="heroFrpcTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">FRPC CLIENT &amp; FULL TUNNEL STUDIO</span>
-            <h2 class="yc-hero-zh" id="heroFrpcTitle">FRPC 客户端与全功能隧道管理</h2>
+            <span class="yc-hero-en">FRPC 客户端</span>
+            <h2 class="yc-hero-zh" id="heroFrpcTitle">客户端实例与隧道规则</h2>
             <p class="yc-hero-desc">
-              每个 <code>frpc</code> 实例严格遵循连接权限边界，仅管理自身配置与隧道规则；原生支持全部 8 种隧道协议、端口段批量映射、全部 10 种官方客户端插件、负载均衡、健康检查、访问端（Visitor）及 UI ⇄ TOML 双向实时同步。
+              每个 <code>frpc</code> 实例只管理自己的配置与隧道。支持 8 类隧道协议、端口段批量隧道、10 种官方插件、负载均衡、健康检查与访问端（Visitor），表单与 TOML 双向同步。
             </p>
             <div class="yc-hero-toolbar">
               <button type="button" id="btnNewClient" class="yc-btn yc-btn-primary">+ 新建 FRPC 客户端实例</button>
@@ -213,10 +213,10 @@
       <section id="viewTopology" class="yc-view yc-editorial-page" hidden aria-labelledby="heroTopologyTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">INSTANCE LINK TOPOLOGY &amp; P2P MESH</span>
-            <h2 class="yc-hero-zh" id="heroTopologyTitle">跨实例连接拓扑与 P2P 协同中心</h2>
+            <span class="yc-hero-en">远控与 P2P</span>
+            <h2 class="yc-hero-zh" id="heroTopologyTitle">已接入客户端与 P2P 协同</h2>
             <p class="yc-hero-desc">
-              基于真实的 <code>frpc → frps</code> 实例连接关系自动构建控制平面：服务端可跨公网/NAT 直接管理已连入的客户端实例配置，并协同多台无公网 IP 主机（如家里电脑 C 与朋友电脑 E）一键打通 <code>XTCP</code> 点对点直连隧道。
+              控制权限只来自真实的 <code>frpc → frps</code> 连接：服务端可跨公网/NAT 直接管理已连入的客户端；多台无公网 IP 的主机可一键打通 <code>XTCP</code> 点对点隧道。
             </p>
           </div>
           <div class="yc-page-hero-art" style="background-image: url('assets/s_15.webp');" aria-hidden="true"></div>
@@ -232,10 +232,10 @@
       <section id="viewSystem" class="yc-view yc-editorial-page" hidden aria-labelledby="heroSystemTitle">
         <div class="yc-page-hero">
           <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">APPLICATION CONTROL &amp; CURATED GALLERY</span>
-            <h2 class="yc-hero-zh" id="heroSystemTitle">应用控制、无缝热更新与精选画廊</h2>
+            <span class="yc-hero-en">应用与画廊</span>
+            <h2 class="yc-hero-zh" id="heroSystemTitle">配置方案、更新与素材</h2>
             <p class="yc-hero-desc">
-              管理多套独立工作区配置方案、默认内置轻量压缩 WebP 并支持一键从 GitHub 仓库按需拉取 SHA-256 校验原画质素材包、热更新上游官方 <code>fatedier/frp</code> 核心与本体，并维护单用户登录凭据。
+              管理多套配置方案；内置轻量 WebP 素材，可按需拉取经 SHA-256 校验的原画质素材包；热更新官方 <code>fatedier/frp</code> 核心与软件本体；维护管理员账号与面板端口。
             </p>
           </div>
           <div class="yc-page-hero-art" style="background-image: url('assets/s_16.webp');" aria-hidden="true"></div>
