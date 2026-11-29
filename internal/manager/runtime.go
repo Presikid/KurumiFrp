@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -26,7 +25,17 @@ import (
 	"github.com/Presikid/KurumiFrp/internal/childprocess"
 )
 
-const logRingCapacity = 500
+const (
+	logRingCapacity = 500
+	// maxLogLineBytes 限制单条日志长度，超长行截断后继续读，避免一条巨型输出把实时日志拖停（#17）。
+	maxLogLineBytes = 64 * 1024
+	// maxPortBindRetries 与 portConflictWindow 用于「端口先 listen 再 close 后被抢占」的自愈重试（#19）。
+	maxPortBindRetries = 3
+	portConflictWindow = 800 * time.Millisecond
+	// pollTickBudget / pollRequestBudget 让看板轮询总耗时可控，管理口卡死只影响它自己那一轮（#20）。
+	pollTickBudget    = 2500 * time.Millisecond
+	pollRequestBudget = 800 * time.Millisecond
+)
 
 // ringLogBuffer stores masked log lines in a fixed-size ring buffer and broadcasts live lines to SSE subscribers.
 type ringLogBuffer struct {
@@ -148,6 +157,8 @@ type RuntimeSupervisor struct {
 	procs        map[string]*managedProc
 	historyLogs  map[string]*ringLogBuffer
 	lastErrors   map[string]string
+	idLocksMu    sync.Mutex
+	idLocks      map[string]*sync.Mutex
 	callbackAddr atomic.Value // stores string "127.0.0.1:<port>"
 	onChange     func()
 	stopPollCh   chan struct{}
@@ -173,6 +184,7 @@ func NewRuntimeSupervisor(dataDir string, store *Store, onChange func()) (*Runti
 		procs:       make(map[string]*managedProc),
 		historyLogs: make(map[string]*ringLogBuffer),
 		lastErrors:  make(map[string]string),
+		idLocks:     make(map[string]*sync.Mutex),
 		onChange:    onChange,
 		stopPollCh:  make(chan struct{}),
 		httpClient:  &http.Client{Timeout: 2 * time.Second},
@@ -243,19 +255,85 @@ func (rs *RuntimeSupervisor) notifyChange() {
 	}
 }
 
+// instanceMutex 返回某个实例独占的互斥锁（同一 id 永远同一把），供生命周期操作串行化（#15）。
+func (rs *RuntimeSupervisor) instanceMutex(id string) *sync.Mutex {
+	rs.idLocksMu.Lock()
+	defer rs.idLocksMu.Unlock()
+	if rs.idLocks == nil {
+		rs.idLocks = make(map[string]*sync.Mutex)
+	}
+	lk, ok := rs.idLocks[id]
+	if !ok {
+		lk = &sync.Mutex{}
+		rs.idLocks[id] = lk
+	}
+	return lk
+}
+
+// lockInstance 取得实例级锁并返回解锁函数；同一实例的启动/停止/重载因此不会并发执行（#15）。
+func (rs *RuntimeSupervisor) lockInstance(id string) func() {
+	lk := rs.instanceMutex(id)
+	lk.Lock()
+	return lk.Unlock
+}
+
+// currentProc 返回实例当前登记的进程（可能为 nil）。
+func (rs *RuntimeSupervisor) currentProc(id string) *managedProc {
+	rs.mu.RLock()
+	defer rs.mu.RUnlock()
+	return rs.procs[id]
+}
+
+// appendInstanceLog 往实例的实时/历史日志追加一行说明，供启动失败、端口重试等场景留痕。
+func (rs *RuntimeSupervisor) appendInstanceLog(id, line string) {
+	if _, buf := rs.Logs(id); buf != nil {
+		buf.Append(line)
+	}
+}
+
+// recordStartError 让启动失败可见：写 lastErrors（Views 会给出 error 状态）+ 实例日志一行 + 通知 UI（#21）。
+func (rs *RuntimeSupervisor) recordStartError(id string, err error) {
+	if err == nil || strings.TrimSpace(id) == "" {
+		return
+	}
+	msg := err.Error()
+	rs.mu.Lock()
+	rs.lastErrors[id] = msg
+	buf := rs.historyLogs[id]
+	if p := rs.procs[id]; p != nil {
+		buf = p.logs
+	}
+	if buf == nil {
+		buf = newRingLogBuffer(nil)
+		rs.historyLogs[id] = buf
+	}
+	rs.mu.Unlock()
+	buf.Append("[KurumiFrp] 启动失败: " + msg)
+	rs.notifyChange()
+}
+
 // StartAutoStarts launches all ServerProfiles and ClientProfiles configured with AutoStart: true.
 func (rs *RuntimeSupervisor) StartAutoStarts() {
 	_, doc := rs.store.Snapshot()
 	for _, srv := range doc.Servers {
 		if srv.AutoStart {
 			srvCopy := srv
-			go func() { _ = rs.StartServer(srvCopy) }()
+			go func() {
+				// 自动启动失败不能静默，否则 UI 只显示「已停止」、日志里也没有原因（#21）。
+				if err := rs.StartServer(srvCopy); err != nil {
+					rs.recordStartError(srvCopy.ID, err)
+				}
+			}()
 		}
 	}
 	for _, cli := range doc.Clients {
 		if cli.AutoStart {
 			cliCopy := cli
-			go func() { _ = rs.StartClient(cliCopy) }()
+			go func() {
+				if err := rs.StartClient(cliCopy); err != nil {
+					rs.recordStartError(cliCopy.ID, err)
+				}
+			}()
 		}
 	}
 }
@@ -303,6 +381,11 @@ func (rs *RuntimeSupervisor) HotSwapBinaries(swapFn func() error, rollback ...fu
 	}
 
 	if err := swapFn(); err != nil {
+		// 换核失败必须先回滚再重启（#34③）：updater 的 swapFn 内部已自行回滚，二者叠加是幂等的；
+		// 回滚失败也不能拦住重启，至少把实例重新拉起来，错误照常返回给调用方。
+		if len(rollback) > 0 && rollback[0] != nil {
+			_ = rollback[0]()
+		}
 		restarted, _ := rs.restoreSelectedInstances(doc, activeIDs)
 		return restarted, err
 	}
@@ -363,10 +446,9 @@ func (rs *RuntimeSupervisor) restoreSelectedInstances(doc ConfigDocument, active
 
 func (rs *RuntimeSupervisor) waitInstanceAdminReady(id string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	adminPort := 0
 	for time.Now().Before(deadline) {
-		rs.mu.RLock()
-		p := rs.procs[id]
-		rs.mu.RUnlock()
+		p := rs.currentProc(id)
 		if p == nil {
 			return fmt.Errorf("实例 %s 未在运行中", id)
 		}
@@ -375,17 +457,22 @@ func (rs *RuntimeSupervisor) waitInstanceAdminReady(id string, timeout time.Dura
 			return fmt.Errorf("实例 %s 启动后异常退出", id)
 		default:
 		}
-		if p.adminPort <= 0 {
+		adminPort = p.adminPort
+		if adminPort <= 0 {
 			return nil
 		}
-		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", p.adminPort), 150*time.Millisecond)
+		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort), 150*time.Millisecond)
 		if err == nil {
 			_ = conn.Close()
 			return nil
 		}
 		time.Sleep(60 * time.Millisecond)
 	}
-	return nil
+	// 到点仍未连上不能再当成功：否则「进程活着但管理端口没起来」会被 restore 记成成功，
+	// HotSwapBinaries 的自动回滚分支永远不会触发（#16）。
+	err := fmt.Errorf("实例 %s 未在 %s 内就绪（本地管理端口 %d 无响应）", id, timeout, adminPort)
+	rs.recordStartError(id, err)
+	return err
 }
 
 // StopAll gracefully terminates all running frps and frpc child processes and internal visitor bridges.
@@ -433,15 +520,18 @@ func (rs *RuntimeSupervisor) StartServer(srv ServerProfile) error {
 	if _, err := ValidateAllowPortsSpec(srv.AllowPorts); err != nil {
 		return err
 	}
+	// 生命周期操作必须按实例串行：并发启动会互相覆盖 procs 登记，旧进程就此脱管（#15）。
+	unlock := rs.lockInstance(srv.ID)
+	defer unlock()
+	return rs.startServer(srv)
+}
+
+func (rs *RuntimeSupervisor) startServer(srv ServerProfile) error {
 	bins := LocateBinaries(rs.dataDir)
 	if !bins.FrpsFound {
 		return errors.New("未找到内置 frps 核心程序，请确认安装包完整或将官方 frps 放入 data/bin 目录")
 	}
 
-	adminPort, err := pickFreeLoopbackPort()
-	if err != nil {
-		return fmt.Errorf("分配本地管理端口失败: %w", err)
-	}
 	adminPass := randomHex(16)
 	pluginSecret := randomHex(20)
 	cbAddr := rs.CallbackAddr()
@@ -449,89 +539,143 @@ func (rs *RuntimeSupervisor) StartServer(srv ServerProfile) error {
 		cbAddr = fmt.Sprintf("127.0.0.1:%d", rs.agentPort)
 	}
 
-	rendered := RenderServerTOML(srv, ServerRuntimeInjections{
-		Preview:        false,
-		AdminPort:      adminPort,
-		AdminUser:      "kurumi",
-		AdminPass:      adminPass,
-		KurumiCallback: cbAddr,
-		PluginPath:     fmt.Sprintf("/internal/frps-plugin/%s/%s", srv.ID, pluginSecret),
-	})
-
-	stagingPath := filepath.Join(rs.runtimeDir, srv.ID+".staging.toml")
-	if _, err := writeIfChanged(stagingPath, []byte(rendered.TOML), 0o600); err != nil {
-		return fmt.Errorf("写入预检配置失败: %w", err)
-	}
-	if err := verifyConfigBinary(bins.FrpsPath, stagingPath, rendered.Env); err != nil {
-		_ = os.Remove(stagingPath)
-		return err
-	}
-
-	// Pre-verification passed: flush traffic counters & stop old instance before swapping live config
-	rs.flushServerTrafficSnapshot(srv.ID)
-	_ = rs.StopInstance(srv.ID)
-
 	cfgPath := filepath.Join(rs.runtimeDir, srv.ID+".toml")
-	if err := replaceFileAtomic(stagingPath, cfgPath, 0o600); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("激活运行配置失败: %w", err)
-	}
+	stagingPath := filepath.Join(rs.runtimeDir, srv.ID+".staging.toml")
+	var lastConflict string
 
-	return rs.spawnProcess(srv.ID, "frps", bins.FrpsPath, cfgPath, rendered, "", adminPort, "kurumi", adminPass, pluginSecret)
+	for attempt := 1; attempt <= maxPortBindRetries; attempt++ {
+		adminPort, err := pickFreeLoopbackPort()
+		if err != nil {
+			return fmt.Errorf("分配本地管理端口失败: %w", err)
+		}
+
+		rendered := RenderServerTOML(srv, ServerRuntimeInjections{
+			Preview:        false,
+			AdminPort:      adminPort,
+			AdminUser:      "kurumi",
+			AdminPass:      adminPass,
+			KurumiCallback: cbAddr,
+			PluginPath:     fmt.Sprintf("/internal/frps-plugin/%s/%s", srv.ID, pluginSecret),
+		})
+
+		if _, err := writeIfChanged(stagingPath, []byte(rendered.TOML), 0o600); err != nil {
+			return fmt.Errorf("写入预检配置失败: %w", err)
+		}
+		if err := verifyConfigBinary(bins.FrpsPath, stagingPath, rendered.Env); err != nil {
+			_ = os.Remove(stagingPath)
+			return err
+		}
+
+		// Pre-verification passed: flush traffic counters & stop old instance before swapping live config
+		rs.flushServerTrafficSnapshot(srv.ID)
+		_ = rs.stopInstance(srv.ID)
+
+		if err := replaceFileAtomic(stagingPath, cfgPath, 0o600); err != nil {
+			_ = os.Remove(stagingPath)
+			return fmt.Errorf("激活运行配置失败: %w", err)
+		}
+
+		proc, err := rs.spawnProcess(srv.ID, "frps", bins.FrpsPath, cfgPath, rendered, "", adminPort, "kurumi", adminPass, pluginSecret)
+		if err != nil {
+			return err
+		}
+
+		// pickFreeLoopbackPort 是先 listen 再 close 拿到的端口，spawn 前可能被抢占（并发启动、Windows 排除端口段）：
+		// 800ms 内进程若因 address already in use 退出，就重新分配端口 → 重新渲染配置 → 重新拉起（#19）。
+		conflict, errLine := detectPortConflict(proc, portConflictWindow)
+		if !conflict {
+			return nil
+		}
+		lastConflict = errLine
+		if attempt < maxPortBindRetries {
+			rs.appendInstanceLog(srv.ID, fmt.Sprintf("[KurumiFrp] 本地管理端口 %d 被抢占，正在重新分配（第 %d/%d 次）", adminPort, attempt+1, maxPortBindRetries))
+		}
+	}
+	return fmt.Errorf("启动 frps 失败: 本地管理端口连续 %d 次被抢占: %s", maxPortBindRetries, lastConflict)
 }
 
 // StartClient pre-verifies new configuration on a staging file BEFORE stopping any live frpc instance.
 func (rs *RuntimeSupervisor) StartClient(cli ClientProfile) error {
+	unlock := rs.lockInstance(cli.ID)
+	defer unlock()
+	return rs.startClient(cli)
+}
+
+func (rs *RuntimeSupervisor) startClient(cli ClientProfile) error {
 	bins := LocateBinaries(rs.dataDir)
 	if !bins.FrpcFound {
 		return errors.New("未找到内置 frpc 核心程序，请确认安装包完整或将官方 frpc 放入 data/bin 目录")
 	}
 
-	adminPort, err := pickFreeLoopbackPort()
-	if err != nil {
-		return fmt.Errorf("分配本地管理端口失败: %w", err)
-	}
 	adminPass := randomHex(16)
-
-	rendered := RenderClientTOML(cli, ClientRuntimeInjections{
-		Preview:    false,
-		AdminPort:  adminPort,
-		AdminUser:  "kurumi",
-		AdminPass:  adminPass,
-		AgentPort:  rs.agentPort,
-		ClientID:   cli.ID,
-		ClientName: cli.Name,
-		CtrlSecret: cli.CtrlSecret,
-		AgentToken: cli.AgentToken,
-	})
-
-	stagingPath := filepath.Join(rs.runtimeDir, cli.ID+".staging.toml")
-	if _, err := writeIfChanged(stagingPath, []byte(rendered.TOML), 0o600); err != nil {
-		return fmt.Errorf("写入预检配置失败: %w", err)
-	}
-	if err := verifyConfigBinary(bins.FrpcPath, stagingPath, rendered.Env); err != nil {
-		_ = os.Remove(stagingPath)
-		return err
-	}
-
-	_ = rs.StopInstance(cli.ID)
+	// frpc 也持有随机 pluginSecret：空密钥会让 plugin webhook 的 ConstantTimeCompare 直接放行（#3/#30/#57）。
+	pluginSecret := randomHex(20)
 
 	cfgPath := filepath.Join(rs.runtimeDir, cli.ID+".toml")
-	if err := replaceFileAtomic(stagingPath, cfgPath, 0o600); err != nil {
-		_ = os.Remove(stagingPath)
-		return fmt.Errorf("激活运行配置失败: %w", err)
-	}
+	stagingPath := filepath.Join(rs.runtimeDir, cli.ID+".staging.toml")
+	var lastConflict string
 
-	return rs.spawnProcess(cli.ID, "frpc", bins.FrpcPath, cfgPath, rendered, clientCommonSignature(cli), adminPort, "kurumi", adminPass, "")
+	for attempt := 1; attempt <= maxPortBindRetries; attempt++ {
+		adminPort, err := pickFreeLoopbackPort()
+		if err != nil {
+			return fmt.Errorf("分配本地管理端口失败: %w", err)
+		}
+
+		rendered := RenderClientTOML(cli, ClientRuntimeInjections{
+			Preview:    false,
+			AdminPort:  adminPort,
+			AdminUser:  "kurumi",
+			AdminPass:  adminPass,
+			AgentPort:  rs.agentPort,
+			ClientID:   cli.ID,
+			ClientName: cli.Name,
+			CtrlSecret: cli.CtrlSecret,
+			AgentToken: cli.AgentToken,
+		})
+
+		if _, err := writeIfChanged(stagingPath, []byte(rendered.TOML), 0o600); err != nil {
+			return fmt.Errorf("写入预检配置失败: %w", err)
+		}
+		if err := verifyConfigBinary(bins.FrpcPath, stagingPath, rendered.Env); err != nil {
+			_ = os.Remove(stagingPath)
+			return err
+		}
+
+		_ = rs.stopInstance(cli.ID)
+
+		if err := replaceFileAtomic(stagingPath, cfgPath, 0o600); err != nil {
+			_ = os.Remove(stagingPath)
+			return fmt.Errorf("激活运行配置失败: %w", err)
+		}
+
+		proc, err := rs.spawnProcess(cli.ID, "frpc", bins.FrpcPath, cfgPath, rendered, clientCommonSignature(cli), adminPort, "kurumi", adminPass, pluginSecret)
+		if err != nil {
+			return err
+		}
+
+		conflict, errLine := detectPortConflict(proc, portConflictWindow)
+		if !conflict {
+			return nil
+		}
+		lastConflict = errLine
+		if attempt < maxPortBindRetries {
+			rs.appendInstanceLog(cli.ID, fmt.Sprintf("[KurumiFrp] 本地管理端口 %d 被抢占，正在重新分配（第 %d/%d 次）", adminPort, attempt+1, maxPortBindRetries))
+		}
+	}
+	return fmt.Errorf("启动 frpc 失败: 本地管理端口连续 %d 次被抢占: %s", maxPortBindRetries, lastConflict)
 }
 
 // ReloadOrRestartClient uses official frpc /api/reload ONLY when common non-proxy settings AND secret env slice are unchanged (F02, F03);
 // otherwise it gracefully restarts the subprocess after pre-verification.
 func (rs *RuntimeSupervisor) ReloadOrRestartClient(cli ClientProfile) error {
-	rs.mu.RLock()
-	p, running := rs.procs[cli.ID]
-	rs.mu.RUnlock()
-	if !running || p == nil {
+	unlock := rs.lockInstance(cli.ID)
+	defer unlock()
+	return rs.reloadOrRestartClient(cli)
+}
+
+func (rs *RuntimeSupervisor) reloadOrRestartClient(cli ClientProfile) error {
+	p := rs.currentProc(cli.ID)
+	if p == nil {
 		return nil
 	}
 
@@ -546,7 +690,7 @@ func (rs *RuntimeSupervisor) ReloadOrRestartClient(cli ClientProfile) error {
 
 	newSig := clientCommonSignature(cli)
 	if oldSig != newSig {
-		return rs.StartClient(cli)
+		return rs.startClient(cli)
 	}
 
 	bins := LocateBinaries(rs.dataDir)
@@ -566,7 +710,7 @@ func (rs *RuntimeSupervisor) ReloadOrRestartClient(cli ClientProfile) error {
 		AgentToken: cli.AgentToken,
 	})
 	if !equalStringSlices(oldEnv, rendered.Env) {
-		return rs.StartClient(cli)
+		return rs.startClient(cli)
 	}
 
 	stagingPath := cfgPath + ".staging"
@@ -590,13 +734,15 @@ func (rs *RuntimeSupervisor) ReloadOrRestartClient(cli ClientProfile) error {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				p.logs.Append("[KurumiFrp] 已通过官方热重载接口无缝更新隧道配置")
+				if p.logs != nil {
+					p.logs.Append("[KurumiFrp] 已通过官方热重载接口无缝更新隧道配置")
+				}
 				rs.notifyChange()
 				return nil
 			}
 		}
 	}
-	return rs.StartClient(cli)
+	return rs.startClient(cli)
 }
 
 func clientCommonSignature(cli ClientProfile) string {
@@ -623,24 +769,29 @@ func equalStringSlices(a, b []string) bool {
 	return true
 }
 
-func (rs *RuntimeSupervisor) spawnProcess(id, kind, binPath, cfgPath string, rendered RenderedConfig, commonSig string, adminPort int, adminUser, adminPass, pluginSecret string) error {
-	cmd := exec.Command(binPath, "-c", cfgPath)
-	cmd.Dir = rs.runtimeDir
-	cmd.Env = append(os.Environ(), rendered.Env...)
-	childprocess.Configure(cmd)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
+// spawnProcess 拉起官方 frps/frpc 并登记到 procs。调用方必须已持有该实例的实例锁（#15）。
+func (rs *RuntimeSupervisor) spawnProcess(id, kind, binPath, cfgPath string, rendered RenderedConfig, commonSig string, adminPort int, adminUser, adminPass, pluginSecret string) (*managedProc, error) {
+	// 防御：登记表若已有存活进程，先停掉旧的，避免 procs[id] 被覆盖后旧进程永久脱管（#15）。
+	// 这里用不加锁的 stopInstance —— 实例锁已由调用方持有。
+	if rs.currentProc(id) != nil {
+		_ = rs.stopInstance(id)
 	}
 
 	logs := newRingLogBuffer(rendered.Secrets)
+	stdoutW := newLogLineWriter(logs)
+	stderrW := newLogLineWriter(logs)
+
+	cmd := exec.Command(binPath, "-c", cfgPath)
+	cmd.Dir = rs.runtimeDir
+	cmd.Env = append(os.Environ(), rendered.Env...)
+	// 用行拆分写入器而不是 StdoutPipe：os/exec 会在 Wait 返回前把输出拷完，
+	// 进程退出瞬间的最后几行（往往正是崩溃原因）不会再被 Wait 关管道的竞态截断（#17）。
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
+	childprocess.Configure(cmd)
+
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("启动 %s 进程失败: %w", kind, err)
+		return nil, fmt.Errorf("启动 %s 进程失败: %w", kind, err)
 	}
 
 	proc := &managedProc{
@@ -672,10 +823,11 @@ func (rs *RuntimeSupervisor) spawnProcess(id, kind, binPath, cfgPath string, ren
 	rs.mu.Unlock()
 	rs.notifyChange()
 
-	go streamPipeLines(stdout, logs)
-	go streamPipeLines(stderr, logs)
 	go func() {
 		waitErr := cmd.Wait()
+		// 先把管道里剩余输出（含没有换行结尾的尾巴）落进日志，再宣布进程结束。
+		stdoutW.Flush()
+		stderrW.Flush()
 		close(proc.done)
 		var exitErrMsg string
 		proc.mu.Lock()
@@ -701,11 +853,18 @@ func (rs *RuntimeSupervisor) spawnProcess(id, kind, binPath, cfgPath string, ren
 		rs.notifyChange()
 	}()
 
-	return nil
+	return proc, nil
 }
 
 // StopInstance stops a running frps or frpc instance outside the global mutex so UI requests never hang.
 func (rs *RuntimeSupervisor) StopInstance(id string) error {
+	unlock := rs.lockInstance(id)
+	defer unlock()
+	return rs.stopInstance(id)
+}
+
+// stopInstance 是 StopInstance 的无锁实现，调用方必须已持有实例锁。
+func (rs *RuntimeSupervisor) stopInstance(id string) error {
 	rs.flushServerTrafficSnapshot(id)
 	rs.mu.Lock()
 	delete(rs.lastErrors, id)
@@ -718,9 +877,21 @@ func (rs *RuntimeSupervisor) StopInstance(id string) error {
 
 	p.mu.Lock()
 	p.state = "stopping"
+	logs := p.logs
 	p.mu.Unlock()
 
-	_ = childprocess.Terminate(p.cmd)
+	// frps 侧残留的 offline proxy 原本只靠优雅关闭清理；优雅关闭不可用时先用官方 Admin API 兜底清一次（#18）。
+	// 必须在 Terminate 之前调用——进程一停，管理 API 也就没了。
+	if p.kind == "frps" {
+		rs.CloseOfflineProxies(id)
+	}
+	if err := childprocess.Terminate(p.cmd); err != nil {
+		// 不再静默：Windows 发行版以 -H=windowsgui 链接、没有控制台，CTRL_BREAK 必然失败，
+		// 把降级原因写进实例日志，用户才能看懂为什么日志里没有优雅退出的收尾行（#18）。
+		if logs != nil {
+			logs.Append("[KurumiFrp] 优雅停止不可用: " + err.Error())
+		}
+	}
 	select {
 	case <-p.done:
 	case <-time.After(4 * time.Second):
@@ -826,7 +997,9 @@ func (rs *RuntimeSupervisor) HandleFRPSPlugin(w http.ResponseWriter, r *http.Req
 	rs.mu.RLock()
 	proc, ok := rs.procs[serverID]
 	rs.mu.RUnlock()
-	if !ok || proc == nil {
+	// 只有「在跑的 frps」且「持有非空 pluginSecret」才算合法目标：
+	// 空密钥时 ConstantTimeCompare(got, "") 会把任意未登录请求放行，而这条路由挂在公开面板监听上（#3/#30/#57）。
+	if !ok || proc == nil || proc.kind != "frps" || proc.pluginSecret == "" {
 		http.Error(w, "unknown server instance", http.StatusNotFound)
 		return
 	}
@@ -838,8 +1011,9 @@ func (rs *RuntimeSupervisor) HandleFRPSPlugin(w http.ResponseWriter, r *http.Req
 			gotToken = gotToken[:qIdx]
 		}
 	}
-	if subtle.ConstantTimeCompare([]byte(gotToken), []byte(proc.pluginSecret)) != 1 {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	// 未知实例、错 key、空 key 一律 404：统一状态码消除「实例是否存在 / key 是否正确」的探测预言机（#3/#30/#57）。
+	if gotToken == "" || subtle.ConstantTimeCompare([]byte(gotToken), []byte(proc.pluginSecret)) != 1 {
+		http.Error(w, "unknown server instance", http.StatusNotFound)
 		return
 	}
 
@@ -973,6 +1147,46 @@ func (rs *RuntimeSupervisor) pollLoop() {
 	}
 }
 
+// frpsProxyItem 是官方 frps Admin API /api/proxy/<type> 返回的单条 proxy 记录。
+type frpsProxyItem struct {
+	Name            string         `json:"name"`
+	TodayTrafficIn  int64          `json:"todayTrafficIn"`
+	TodayTrafficOut int64          `json:"todayTrafficOut"`
+	CurConns        int64          `json:"curConns"`
+	LastStartTime   string         `json:"lastStartTime"`
+	LastCloseTime   string         `json:"lastCloseTime"`
+	Status          string         `json:"status"`
+	ClientVersion   string         `json:"clientVersion"`
+	Conf            map[string]any `json:"conf"`
+}
+
+// fetchProxyType 拉取单个 proxy 类型列表，单次请求用 800ms 截止掐断，避免卡死的管理口长期占用 tick（#20）。
+func (rs *RuntimeSupervisor) fetchProxyType(ctx context.Context, p *managedProc, proxyType string) ([]frpsProxyItem, bool) {
+	reqCtx, cancel := context.WithTimeout(ctx, pollRequestBudget)
+	defer cancel()
+	reqURL := fmt.Sprintf("http://127.0.0.1:%d/api/proxy/%s", p.adminPort, proxyType)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, false
+	}
+	req.SetBasicAuth(p.adminUser, p.adminPass)
+	resp, err := rs.httpClient.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	var payload struct {
+		Proxies []frpsProxyItem `json:"proxies"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload); err != nil || payload.Proxies == nil {
+		return nil, false
+	}
+	return payload.Proxies, true
+}
+
 func (rs *RuntimeSupervisor) pollOnce() {
 	rs.reapStaleBridges()
 	rs.mu.RLock()
@@ -988,26 +1202,58 @@ func (rs *RuntimeSupervisor) pollOnce() {
 		srvMap[s.ID] = s
 	}
 
+	// 每个实例一个独立采集 goroutine：一台 frps 管理口卡死不再拖住其它实例的看板/限流/远控存活判定（#20）。
+	// 整个 tick 有 2.5s 总预算，超预算的请求会被 ctx 取消，本轮该实例直接跳过。
+	ctx, cancel := context.WithTimeout(context.Background(), pollTickBudget)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	var changedMu sync.Mutex
 	changed := false
+	markChanged := func() {
+		changedMu.Lock()
+		changed = true
+		changedMu.Unlock()
+	}
 	for _, p := range list {
-		if p.kind == "frps" {
-			if srv, ok := srvMap[p.id]; ok {
-				if rs.pollServerAdmin(p, srv) {
-					changed = true
+		wg.Add(1)
+		go func(p *managedProc) {
+			defer wg.Done()
+			switch p.kind {
+			case "frps":
+				srv, ok := srvMap[p.id]
+				if !ok {
+					return
+				}
+				if rs.pollServerAdmin(ctx, p, srv) {
+					markChanged()
+				}
+			case "frpc":
+				if rs.pollClientAdmin(ctx, p) {
+					markChanged()
 				}
 			}
-		} else if p.kind == "frpc" {
-			if rs.pollClientAdmin(p) {
-				changed = true
-			}
-		}
+		}(p)
 	}
-	if changed {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(pollTickBudget + 500*time.Millisecond):
+		// 预算内没能收尾的实例本轮直接跳过（多为磁盘写入卡住），不能让下一次 tick 也被拖住。
+	}
+	changedMu.Lock()
+	shouldNotify := changed
+	changedMu.Unlock()
+	if shouldNotify {
 		rs.notifyChange()
 	}
 }
 
-func (rs *RuntimeSupervisor) pollServerAdmin(p *managedProc, srv ServerProfile) bool {
+func (rs *RuntimeSupervisor) pollServerAdmin(ctx context.Context, p *managedProc, srv ServerProfile) bool {
 	proxyTypes := []string{"tcp", "udp", "http", "https", "stcp", "sudp", "xtcp", "tcpmux"}
 	now := time.Now()
 	discovered := make(map[string]ConnLiveItem)
@@ -1015,43 +1261,30 @@ func (rs *RuntimeSupervisor) pollServerAdmin(p *managedProc, srv ServerProfile) 
 	sampledTypes := make(map[string]bool, len(proxyTypes))
 	pendingSamples := make(map[string]proxyRateSample)
 
-	for _, pt := range proxyTypes {
-		reqURL := fmt.Sprintf("http://127.0.0.1:%d/api/proxy/%s", p.adminPort, pt)
-		req, err := http.NewRequest(http.MethodGet, reqURL, nil)
-		if err != nil {
-			continue
-		}
-		req.SetBasicAuth(p.adminUser, p.adminPass)
-		resp, err := rs.httpClient.Do(req)
-		if err != nil {
-			continue
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			continue
-		}
-		var payload struct {
-			Proxies []struct {
-				Name            string         `json:"name"`
-				TodayTrafficIn  int64          `json:"todayTrafficIn"`
-				TodayTrafficOut int64          `json:"todayTrafficOut"`
-				CurConns        int64          `json:"curConns"`
-				LastStartTime   string         `json:"lastStartTime"`
-				LastCloseTime   string         `json:"lastCloseTime"`
-				Status          string         `json:"status"`
-				ClientVersion   string         `json:"clientVersion"`
-				Conf            map[string]any `json:"conf"`
-			} `json:"proxies"`
-		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&payload)
-		resp.Body.Close()
-		if err != nil || payload.Proxies == nil {
+	// 8 个类型并发拉取：串行时每个 2s 超时会累积成十几秒，一台管理口卡死的 frps 就能让全局面板停摆（#20）。
+	items := make([][]frpsProxyItem, len(proxyTypes))
+	sampled := make([]bool, len(proxyTypes))
+	var fetchWg sync.WaitGroup
+	for idx, pt := range proxyTypes {
+		fetchWg.Add(1)
+		go func(idx int, pt string) {
+			defer fetchWg.Done()
+			if got, ok := rs.fetchProxyType(ctx, p, pt); ok {
+				items[idx] = got
+				sampled[idx] = true
+			}
+		}(idx, pt)
+	}
+	fetchWg.Wait()
+
+	for idx, pt := range proxyTypes {
+		if !sampled[idx] {
 			continue
 		}
 		sampledTypes[pt] = true
 
 		p.mu.Lock()
-		for _, item := range payload.Proxies {
+		for _, item := range items[idx] {
 			if item.Name == "" {
 				continue
 			}
@@ -1161,9 +1394,11 @@ func (rs *RuntimeSupervisor) pollServerAdmin(p *managedProc, srv ServerProfile) 
 	return prevCount > 0 || len(discovered) > 0 || len(ctrlStatus) > 0
 }
 
-func (rs *RuntimeSupervisor) pollClientAdmin(p *managedProc) bool {
+func (rs *RuntimeSupervisor) pollClientAdmin(ctx context.Context, p *managedProc) bool {
+	reqCtx, cancel := context.WithTimeout(ctx, pollRequestBudget)
+	defer cancel()
 	reqURL := fmt.Sprintf("http://127.0.0.1:%d/api/status", p.adminPort)
-	req, err := http.NewRequest(http.MethodGet, reqURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return false
 	}
@@ -1263,12 +1498,78 @@ func verifyConfigBinary(binPath, cfgPath string, extraEnv []string) error {
 	return nil
 }
 
-func streamPipeLines(r io.Reader, buf *ringLogBuffer) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 4096), 256*1024)
-	for sc.Scan() {
-		buf.Append(sc.Text())
+// logLineWriter 是交给 os/exec 的行拆分 io.Writer：内部保留跨 Write 的残余行，超长行截断后继续。
+type logLineWriter struct {
+	logs *ringLogBuffer
+	buf  []byte
+	drop bool // 当前行已超长，剩余部分丢弃直到换行
+}
+
+func newLogLineWriter(logs *ringLogBuffer) *logLineWriter {
+	return &logLineWriter{logs: logs}
+}
+
+func (w *logLineWriter) Write(p []byte) (int, error) {
+	total := len(p)
+	for len(p) > 0 {
+		idx := bytes.IndexByte(p, '\n')
+		if idx < 0 {
+			w.appendChunk(p)
+			break
+		}
+		w.appendChunk(p[:idx])
+		w.flushLine()
+		p = p[idx+1:]
 	}
+	return total, nil
+}
+
+func (w *logLineWriter) appendChunk(chunk []byte) {
+	if w.drop || len(chunk) == 0 {
+		return
+	}
+	if room := maxLogLineBytes - len(w.buf); len(chunk) > room {
+		w.buf = append(w.buf, chunk[:room]...)
+		w.drop = true
+		return
+	}
+	w.buf = append(w.buf, chunk...)
+}
+
+func (w *logLineWriter) flushLine() {
+	line := string(w.buf)
+	if w.drop {
+		line += " … [truncated]"
+	}
+	w.buf = w.buf[:0]
+	w.drop = false
+	w.logs.Append(strings.TrimSuffix(line, "\r"))
+}
+
+// Flush 把没有换行结尾的最后一段输出也写进日志（进程退出瞬间常见）。
+func (w *logLineWriter) Flush() {
+	if len(w.buf) > 0 || w.drop {
+		w.flushLine()
+	}
+}
+
+// detectPortConflict 在 spawn 后的短暂窗口内判断进程是否因本地管理端口被抢占而退出（#19）。
+// 返回冲突与否，以及用于回传给调用方的错误日志行。
+func detectPortConflict(p *managedProc, wait time.Duration) (bool, string) {
+	if p == nil {
+		return false, ""
+	}
+	select {
+	case <-p.done:
+	case <-time.After(wait):
+		return false, ""
+	}
+	for _, line := range p.logs.Snapshot() {
+		if strings.Contains(strings.ToLower(line), "address already in use") {
+			return true, strings.TrimSpace(line)
+		}
+	}
+	return false, ""
 }
 
 func pickFreeLoopbackPort() (int, error) {
