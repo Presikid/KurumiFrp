@@ -38,7 +38,9 @@ jobs:
         with:
           go-version: stable
       - name: Node Syntax Check
-        run: node --check web/app.js
+        shell: bash
+        run: |
+          for f in web/js/*.js; do node --check "$f"; done
       - name: gofmt Check (Linux)
         if: runner.os == 'Linux'
         run: |
