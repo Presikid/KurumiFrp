@@ -39,7 +39,7 @@ func main() {
 		checkRunning    = flag.Bool("check-running", false, "检查后台服务是否正在运行")
 		pathsFlag       = flag.Bool("paths", false, "以 JSON 输出当前软件目录与数据目录路径")
 		versionFlag     = flag.Bool("version", false, "打印版本号")
-		nativeMaint     = flag.String("native-maintenance", "", "安装包生命周期维护命令 (preflight|preflight-existing|init|stop|finish-stop|purge)")
+		nativeMaint     = flag.String("native-maintenance", "", "安装包生命周期维护命令 (preflight|preflight-existing|init|stop|finish-stop|purge|reset-admin)")
 		installDirFlag  = flag.String("install-dir", "", "安装包目标安装目录")
 	)
 	flag.Parse()
@@ -176,7 +176,10 @@ func main() {
 				time.Sleep(750 * time.Millisecond)
 				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				_ = retiring.Shutdown(shutCtx)
+				// Shutdown 超时（例如仍有 SSE 长连接）时必须强制 Close，否则旧端口的连接永远关不掉。
+				if err := retiring.Shutdown(shutCtx); err != nil {
+					_ = retiring.Close()
+				}
 			}(oldSrv)
 		}
 		return newLn.Addr().String(), boundHost, boundPort, nil
@@ -409,17 +412,31 @@ func probeExistingServer(dataDir string) (string, bool) {
 		return "", false
 	}
 	client := newLocalLoopbackClient(1200 * time.Millisecond)
-	resp, err := client.Get(baseURL + "/api/session")
+	req, err := http.NewRequest(http.MethodGet, baseURL+"/api/session", nil)
+	if err != nil {
+		return "", false
+	}
+	// 带上本地维护令牌：未认证的 /api/session 不再返回管理员用户名（#14），否则设过密码后探测会误判为「未运行」。
+	if tok, tokErr := os.ReadFile(filepath.Join(dataDir, "access.token")); tokErr == nil {
+		if t := strings.TrimSpace(string(tok)); t != "" {
+			req.Header.Set("Authorization", "Bearer "+t)
+		}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", false
 	}
 	var body struct {
-		Version         string `json:"version"`
-		DefaultUsername string `json:"defaultUsername"`
+		Version          string `json:"version"`
+		Authenticated    bool   `json:"authenticated"`
+		NeedsPasswordSet bool   `json:"needsPasswordSetup"`
+		ActiveAssetTier  string `json:"activeAssetTier"`
 	}
 	decErr := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body)
 	resp.Body.Close()
-	return baseURL, resp.StatusCode == http.StatusOK && decErr == nil && body.Version != "" && body.DefaultUsername != ""
+	// activeAssetTier 是 /api/session 的稳定指纹：令牌缺失/失效时也能确认对方确实是 KurumiFrp 面板。
+	looksLikePanel := body.Authenticated || body.NeedsPasswordSet || body.ActiveAssetTier != ""
+	return baseURL, resp.StatusCode == http.StatusOK && decErr == nil && body.Version != "" && looksLikePanel
 }
 
 func stopExistingServer(dataDir string) error {
@@ -494,6 +511,8 @@ func handleNativeMaintenance(action, installDir string) error {
 		return nil
 	case "finish-stop":
 		return nil
+	case "reset-admin":
+		return resetAdminCredentials(dir)
 	case "purge":
 		_ = stopExistingServer(dataDir)
 		_ = os.RemoveAll(dataDir)
@@ -506,4 +525,30 @@ func handleNativeMaintenance(action, installDir string) error {
 	default:
 		return fmt.Errorf("未知维护命令: %s", action)
 	}
+}
+
+// resetAdminCredentials resets the single administrator account to the empty first-run password,
+// backing up the old credential file. It covers both the install-dir data folder and the Windows
+// LocalAppData fallback so a locked-out operator can recover from the CLI.
+func resetAdminCredentials(installDir string) error {
+	candidates := []string{filepath.Join(installDir, "data")}
+	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+		candidates = append(candidates, filepath.Join(localAppData, "KurumiFRP", "data"))
+	}
+	reset := false
+	for _, dir := range candidates {
+		done, err := manager.ResetAdminCredentials(dir)
+		if err != nil {
+			return fmt.Errorf("重置管理员凭据失败 (%s): %w", dir, err)
+		}
+		if done {
+			reset = true
+			fmt.Printf("管理员凭据已重置为空密码（原凭据已备份）: %s\n", dir)
+		}
+	}
+	if !reset {
+		// 幂等：凭据文件不存在时不是错误（例如安装目录已被清理）。
+		fmt.Printf("未找到管理员凭据文件，无需重置: %s\n", candidates[0])
+	}
+	return nil
 }
