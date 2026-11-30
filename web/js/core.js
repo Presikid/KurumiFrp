@@ -266,8 +266,8 @@
   }
 
   const HERO_SLIDES = [
-    ["assets/s_01.webp", "古典藏书阁斜阳"], ["assets/s_02.webp", "放学空教室夕照"], ["assets/s_03.webp", "红丝绒歌剧包厢"],
-    ["assets/s_09.webp", "水晶吊灯舞厅"], ["assets/s_13.webp", "黄昏天台远眺"], ["assets/s_16.webp", "晴空海岸公路"],
+    ["assets/s_05.webp", "月夜天台"], ["assets/s_16.webp", "晴空海岸"], ["assets/s_08.webp", "天台烟花"],
+    ["assets/s_15.webp", "星桥双姝"], ["assets/s_03.webp", "红丝绒歌剧包厢"], ["assets/s_13.webp", "黄昏天台"],
   ];
   let heroIdx = 0, heroTimer = null;
   function renderStage() {

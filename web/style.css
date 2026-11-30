@@ -1027,17 +1027,17 @@ select.input{height:34px;border-radius:10px}
   background:linear-gradient(160deg,#f8fdfc 0%,#eaf6f6 52%,#f4fbf9 100%);
 }
 .login-bg{
-  position:absolute;inset:0;pointer-events:none;opacity:.6;
-  background:url("assets/s_09.webp") 14% 46%/cover no-repeat;
-  filter:saturate(.94) brightness(1.02);
+  position:absolute;inset:0;pointer-events:none;opacity:.72;
+  background:url("assets/s_16.webp") 62% 42%/cover no-repeat;
+  filter:saturate(.96) brightness(1.01);
   -webkit-mask-image:linear-gradient(100deg,#000 0%,#000 34%,transparent 70%);
   mask-image:linear-gradient(100deg,#000 0%,#000 34%,transparent 70%);
 }
 .login-veil{
   position:absolute;inset:0;pointer-events:none;
   background:
-    radial-gradient(120% 88% at 6% 8%,rgba(251,254,253,.9),rgba(251,254,253,.34) 44%,transparent 66%),
-    linear-gradient(100deg,rgba(251,254,253,.58) 0%,rgba(251,254,253,.16) 38%,rgba(251,254,253,.72) 70%,rgba(251,254,253,.95) 100%),
+    radial-gradient(120% 88% at 6% 8%,rgba(251,254,253,.84),rgba(251,254,253,.28) 44%,transparent 66%),
+    linear-gradient(100deg,rgba(251,254,253,.5) 0%,rgba(251,254,253,.1) 38%,rgba(251,254,253,.62) 70%,rgba(251,254,253,.92) 100%),
     linear-gradient(180deg,rgba(251,254,253,.34),transparent 26%,rgba(233,246,245,.58) 100%);
 }
 .login-wrap{
@@ -1180,7 +1180,7 @@ body.modal-open{overflow:hidden}
   .login-showcase .lede{margin-left:auto;margin-right:auto;font-size:12px}
   .login-facts{justify-content:center}
   .login-card{order:1;justify-self:center;max-width:452px}
-  .login-bg{background-position:50% 34%;opacity:.52;
+  .login-bg{background-position:58% 36%;opacity:.5;
     -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 40%,transparent 82%);
     mask-image:linear-gradient(180deg,#000 0%,#000 40%,transparent 82%)}
   .login-veil{background:
