@@ -256,11 +256,19 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 	}
 
 	extraTOML := strings.TrimSpace(srv.ExtraTOML)
+	// ExtraTOML 里的内联 `httpPlugins = [...]` 无法与受管 [[httpPlugins]] 表数组共存（同名键重复会让 frps 拒绝启动）。
+	// 这里先把它解析成插件条目并从 ExtraTOML 摘除，随后统一按 [[httpPlugins]] 输出，第三方插件与内置看板插件因此可以共存。
+	inlinePlugins, extraTOML, inlineExtracted := extractInlineHTTPPlugins(extraTOML)
 	if extraTOML != "" {
 		b.WriteString("\n# Custom full-parameter TOML\n")
 		b.WriteString(extraTOML)
 		b.WriteString("\n")
 	}
+	managedPlugins := srv.HTTPPlugins
+	if inlineExtracted && len(inlinePlugins) > 0 {
+		managedPlugins = append(append([]HTTPPluginSpec{}, srv.HTTPPlugins...), inlinePlugins...)
+	}
+	inlineLeft := extraTOMLHasInlineHTTPPlugins(extraTOML)
 
 	// ExtraTOML 已自带 allowPorts 定义时不再输出 [[allowPorts]]：内联表数组与 [[allowPorts]] 混用
 	// 属于重复键，会让 frps 直接拒绝启动（参考 featureGates 的同类保护）。
@@ -276,8 +284,8 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 		}
 	}
 
-	if !extraTOMLDeclares(extraTOML, "httpPlugins") {
-		for _, hp := range srv.HTTPPlugins {
+	if !inlineLeft {
+		for _, hp := range managedPlugins {
 			if strings.TrimSpace(hp.Name) == "" || strings.TrimSpace(hp.Addr) == "" {
 				continue
 			}
@@ -297,8 +305,9 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 		}
 	}
 
-	// ExtraTOML 已声明 httpPlugins 时同样跳过内置看板插件，避免内联写法与 [[httpPlugins]] 冲突。
-	if !inj.Preview && inj.KurumiCallback != "" && inj.PluginPath != "" && !extraTOMLDeclares(extraTOML, "httpPlugins") {
+	// 内联写法（无法安全共存）才跳过内置看板插件；[[httpPlugins]] 表数组可多插件共存，必须继续注入，
+	// 否则用户加第三方插件后连接看板与远控会静默失效。
+	if !inj.Preview && inj.KurumiCallback != "" && inj.PluginPath != "" && !inlineLeft {
 		b.WriteString("\n# KurumiFrp Connection Dashboard & Remote Instance Link plugin\n")
 		b.WriteString("[[httpPlugins]]\n")
 		b.WriteString("name = \"kurumi-dashboard-guard\"\n")
@@ -1819,6 +1828,54 @@ func cleanStringSlice(in []string) []string {
 		}
 	}
 	return out
+}
+
+// extraTOMLHasInlineHTTPPlugins reports whether raw custom TOML still assigns `httpPlugins = ...`
+// inline (i.e. an array literal that could not be extracted). Table form `[[httpPlugins]]` is safe to
+// coexist with managed sections and therefore not reported here.
+func extraTOMLHasInlineHTTPPlugins(raw string) bool {
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(stripTOMLInlineComment(line))
+		if !strings.HasPrefix(t, "httpPlugins") {
+			continue
+		}
+		rest := strings.TrimSpace(t[len("httpPlugins"):])
+		if strings.HasPrefix(rest, "=") {
+			return true
+		}
+	}
+	return false
+}
+
+// extractInlineHTTPPlugins pulls a single-line `httpPlugins = [{ ... }]` declaration out of custom TOML
+// and returns the remaining TOML plus parsed plugin entries. Multi-line arrays are left untouched
+// (fallback: the caller keeps skipping managed plugin sections for that instance).
+func extractInlineHTTPPlugins(raw string) ([]HTTPPluginSpec, string, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, raw, false
+	}
+	lines := strings.Split(raw, "\n")
+	remaining := make([]string, 0, len(lines))
+	var plugins []HTTPPluginSpec
+	removed := false
+	for _, line := range lines {
+		t := strings.TrimSpace(stripTOMLInlineComment(line))
+		if !removed && strings.HasPrefix(t, "httpPlugins") {
+			rest := strings.TrimSpace(t[len("httpPlugins"):])
+			if strings.HasPrefix(rest, "=") {
+				value := strings.TrimSpace(rest[1:])
+				if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+					if specs, err := parseHTTPPluginsInlineArray(value); err == nil {
+						plugins = specs
+						removed = true
+						continue
+					}
+				}
+			}
+		}
+		remaining = append(remaining, line)
+	}
+	return plugins, strings.Join(remaining, "\n"), removed
 }
 
 // extraTOMLDeclares reports whether raw custom TOML already defines a top-level key, in any of the

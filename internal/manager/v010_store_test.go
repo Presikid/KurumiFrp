@@ -309,3 +309,19 @@ func TestV010CorruptActiveConfigRecoversAndKeepsDefault(t *testing.T) {
 		t.Fatalf("healthy default.json must be preserved, got %+v", doc.Servers)
 	}
 }
+
+// 覆盖当前激活方案同样要显式 overwrite：静默覆盖会直接丢掉正在使用的配置。
+func TestV010ImportActiveSchemeRequiresOverwrite(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	_, snap := store.Snapshot()
+	raw, _ := json.Marshal(snap)
+	if _, err := store.ImportConfigDocument("default.json", raw, true, false); !errors.Is(err, ErrConfigExists) {
+		t.Fatalf("expected ErrConfigExists for active scheme without overwrite, got %v", err)
+	}
+	if _, err := store.ImportConfigDocument("default.json", raw, true, true); err != nil {
+		t.Fatalf("overwrite active scheme: %v", err)
+	}
+}

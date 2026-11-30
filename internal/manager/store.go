@@ -465,13 +465,12 @@ func (s *Store) ImportConfigDocument(fileName string, raw []byte, activate, over
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !activate && sameConfigFileName(clean, s.activeFile) {
-		return "", errors.New("不能在不激活状态下覆盖当前正在使用的配置文件，请勾选立即启用或更改导入文件名")
-	}
 	full := filepath.Join(s.configsDir, clean)
 	_, statErr := os.Stat(full)
 	fileExists := statErr == nil
-	if fileExists && !overwrite && !sameConfigFileName(clean, s.activeFile) {
+	// 同名导入一律要求显式 overwrite（包括当前激活方案）：否则静默覆盖会直接丢掉正在用的配置。
+	// 覆盖时会先写 .bak- 备份，前端据 409 弹二次确认。
+	if fileExists && !overwrite {
 		return "", ErrConfigExists
 	}
 	// 导出文件里的 CtrlSecret/AgentToken 是脱敏空值：先按客户端 ID 与现有文档对齐，

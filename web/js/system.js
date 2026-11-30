@@ -433,9 +433,12 @@
       if (!validSlug(raw)) { err.className = "err"; err.textContent = "文件名不合法：仅允许 1~64 位字母、数字、中文、下划线与连字符"; return; }
       const fileName = raw.replace(/\.json$/i, "") + ".json";
       const activate = A.$("pImpActivate").checked;
+      const displayName = (A.$("pImpName") && A.$("pImpName").value || "").trim();
+      const doc = Object.assign({}, p.doc);
+      if (displayName) doc.name = displayName;
       A.closeModal();
       pendingJson = null;
-      await importJson(fileName, p.doc, activate, false);
+      await importJson(fileName, doc, activate, false);
     };
   }
 
@@ -450,8 +453,8 @@
       paintNote();
     } catch (e) {
       const msg = (e && e.message) || "导入失败";
-      // 409 冲突：后端返回「该方案已存在…」，确认后再以 overwrite 重试。
-      if (!overwrite && /已存在/.test(msg)) {
+      // 409 冲突：优先用 HTTP 状态码，老后端只给文案时再退回文字匹配。
+      if (!overwrite && (e.status === 409 || /已存在|冲突/.test(msg))) {
         A.confirmDialog("覆盖同名方案？",
           "已存在 " + fileName + "。覆盖前旧方案会在 data/configs/backup/ 留一份备份，但仍建议先导出。继续覆盖？",
           "覆盖导入", async function () { await importJson(fileName, doc, activate, true); });
@@ -690,6 +693,10 @@
       '<p class="hint">内置素材 ' + esc(A.fmtBytes(s.embeddedBytes || 0)) + "；" +
       (s.installedAt ? "上次安装 " + esc(fmtTime(s.installedAt)) : "尚未安装过 HD 素材包") +
       (s.sourceRepo ? "；来源 " + esc(s.sourceRepo) + (s.sourceRef ? "@" + esc(s.sourceRef) : "") : "") + "。</p>" +
+      '<label class="field" style="max-width:320px"><span>素材包</span><select class="input" id="pPackSel"' + (downloading ? " disabled" : "") + ">" +
+      [["sunburst_dal", "精选原画包 sunburst_dal（39 张）"], ["webui_v094", "经典 WebUI 原画包 webui_v094（35 张）"]].map(function (it) {
+        return '<option value="' + it[0] + '"' + ((s.packId || "sunburst_dal") === it[0] ? " selected" : "") + ">" + esc(it[1]) + "</option>";
+      }).join("") + "</select></label>" +
       '<div class="hero-actions">' +
       actBtn("hd-pull", downloading ? "正在拉取…" : (s.installed ? "重新拉取" : "拉取 HD 素材包"), "btn-primary", "i-download", downloading ? " disabled" : "") +
       '<button type="button" class="btn btn-ghost" data-p-act="hd-cancel"' + (downloading ? "" : " disabled") + ">" + ic("i-x") + "取消</button>" +
@@ -721,6 +728,13 @@
       "</div>";
   }
 
+  // 后端每次拉取/切档都会换 cacheToken：同步给 core 并让页面上的图片立刻带新版本参数。
+  function syncAssetToken(st) {
+    if (st && st.cacheToken) {
+      A.state.assetToken = st.cacheToken;
+      A.hydrateAssets(document);
+    }
+  }
   function clearHdPoll() {
     if (hdTimer) { clearInterval(hdTimer); hdTimer = null; }
   }
@@ -732,6 +746,7 @@
         const st = await A.api.get("/api/assets/hd/status");
         const wasDownloading = !!S.hd.downloading;
         S.hd = st || {};
+        syncAssetToken(st);
         if (st && st.downloading) {
           patchProgress();
         } else {
@@ -770,14 +785,18 @@
     await run("hd-toggle", el, async function () {
       const st = await A.api.post("/api/assets/hd/mode", { preferHD: next });
       S.hd = st || {};
+      syncAssetToken(st);
       lastSig = "";
       render();
     }, next ? "已切换为优先 HD 原画" : "已切回内置素材");
   }
   async function hdPull() {
     await run("hd-pull", null, async function () {
-      const st = await A.api.post("/api/assets/hd/pull", {});
+      const sel = A.$("pPackSel");
+      const packId = sel ? sel.value : "";
+      const st = await A.api.post("/api/assets/hd/pull", packId ? { packId: packId } : {});
       S.hd = st || {};
+      syncAssetToken(st);
       lastSig = "";
       render();
       if (S.hd.downloading) startHdPoll();
@@ -1001,7 +1020,8 @@
       lastSig = "";
       render();
       if (res.changed) {
-        const host = st.currentHost && st.currentHost !== "0.0.0.0" && st.currentHost !== "::" ? st.currentHost : location.hostname;
+        let host = st.currentHost && st.currentHost !== "0.0.0.0" && st.currentHost !== "::" ? st.currentHost : location.hostname;
+        if (host.indexOf(":") >= 0 && host.charAt(0) !== "[") host = "[" + host + "]";
         const url = location.protocol + "//" + host + ":" + (st.currentPort || port) + "/";
         setNote("warn", "面板已热切换到 " + (st.listenAddr || host + ":" + port) + "，本页将在 2 秒后跳转到新地址。");
         paintNote();

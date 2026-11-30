@@ -297,8 +297,6 @@ func (a *App) initStaticAssets(subFS fs.FS) error {
 		// 升级后必须换 URL 才不会被旧缓存锁住，所以在 index.html 里给这两处引用带上版本号。
 		if ta.path == "index.html" && version.Current != "" {
 			raw = bytes.ReplaceAll(raw, []byte(`href="style.css"`), []byte(`href="style.css?v=`+version.Current+`"`))
-			raw = bytes.ReplaceAll(raw, []byte(`src="app.js"`), []byte(`src="app.js?v=`+version.Current+`"`))
-			raw = bytes.ReplaceAll(raw, []byte(`src="js/`), []byte(`src="js/`))
 			// 每个脚本引用都追加版本号，保证升级后浏览器拿到新模块
 			for _, name := range []string{"core.js", "frps.js", "frpc.js", "topology.js", "system.js"} {
 				raw = bytes.ReplaceAll(raw, []byte(`src="js/`+name+`"`), []byte(`src="js/`+name+`?v=`+version.Current+`"`))

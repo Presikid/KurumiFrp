@@ -243,6 +243,17 @@ func TestV010MergeMaskedRemoteSecrets(t *testing.T) {
 	if got := mergeMaskedRemoteSecrets(prev, upd); got.Tunnels[0].SecretKey != "new-sk" {
 		t.Fatalf("非掩码密钥应被覆盖，实际 %q", got.Tunnels[0].SecretKey)
 	}
+	// 重命名隧道（ID 不变、Name 变化）时，掩码密钥仍须按 ID 还原，不能把 ******** 落盘。
+	renamed := ClientProfile{
+		ID: "cli-1",
+		Tunnels: []TunnelRule{
+			{ID: "t1", Name: "ssh-renamed", Mode: "proxy", Type: "stcp", SecretKey: maskedRemoteSecret, HTTPPassword: maskedRemoteSecret, PluginPassword: maskedRemoteSecret},
+		},
+	}
+	gotRenamed := mergeMaskedRemoteSecrets(prev, renamed)
+	if tn := gotRenamed.Tunnels[0]; tn.SecretKey != "real-sk" || tn.HTTPPassword != "real-http" || tn.PluginPassword != "real-plugin" {
+		t.Fatalf("重命名隧道后掩码密钥未按 ID 还原: %+v", tn)
+	}
 }
 
 // #29：锁定上游要连传输方式一起回滚；允许改上游时也必须校验地址与端口。

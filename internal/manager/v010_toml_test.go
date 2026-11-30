@@ -96,11 +96,18 @@ httpPlugins = [{ name = "hook", addr = "http://127.0.0.1:9000", path = "/h", ops
 		ExtraTOML:  "allowPorts = [{ single = 8000 }]\nhttpPlugins = [{ name = \"custom\", addr = \"http://127.0.0.1:9100\" }]",
 	}
 	dupOut := RenderServerTOML(guarded, ServerRuntimeInjections{Preview: true})
-	if strings.Contains(dupOut.TOML, "[[allowPorts]]") || strings.Contains(dupOut.TOML, "[[httpPlugins]]") {
-		t.Fatalf("#23 regression: duplicate sections emitted next to ExtraTOML definitions:\n%s", dupOut.TOML)
+	if strings.Contains(dupOut.TOML, "[[allowPorts]]") {
+		t.Fatalf("#23 regression: duplicate allowPorts section emitted next to ExtraTOML definition:\n%s", dupOut.TOML)
 	}
 	if !strings.Contains(dupOut.TOML, "allowPorts = [{ single = 8000 }]") {
 		t.Fatalf("#23 regression: ExtraTOML allowPorts must be preserved:\n%s", dupOut.TOML)
+	}
+	// 内联 httpPlugins 会被摘出来改写成 [[httpPlugins]]，第三方插件不能丢；
+	if strings.Contains(dupOut.TOML, "httpPlugins =") {
+		t.Fatalf("#23 regression: inline httpPlugins should be rewritten, not kept inline:\n%s", dupOut.TOML)
+	}
+	if strings.Count(dupOut.TOML, "[[httpPlugins]]") != 1 || !strings.Contains(dupOut.TOML, `name = "custom"`) {
+		t.Fatalf("#23 regression: user httpPlugins must survive as managed table section:\n%s", dupOut.TOML)
 	}
 }
 
@@ -442,5 +449,24 @@ bindPort = 9000
 	}
 	if !strings.Contains(cli.ExtraTOML, `log.to = "./frpc.log"`) {
 		t.Fatalf("official frpc sample dropped log.to: %q", cli.ExtraTOML)
+	}
+}
+
+// 用户 ExtraTOML 用 [[httpPlugins]] 表数组加第三方插件时，内置看板插件必须继续注入（多插件可共存）。
+func TestV010DashboardPluginCoexistsWithUserHTTPPlugins(t *testing.T) {
+	srv := ServerProfile{
+		ID:        "srv-plugin",
+		BindPort:  7000,
+		ExtraTOML: "[[httpPlugins]]\nname = \"hook\"\naddr = \"http://127.0.0.1:9100\"\npath = \"/h\"\nops = [\"Login\"]\n",
+	}
+	out := RenderServerTOML(srv, ServerRuntimeInjections{
+		KurumiCallback: "http://127.0.0.1:7001",
+		PluginPath:     "/plugin",
+	})
+	if got := strings.Count(out.TOML, "[[httpPlugins]]"); got != 2 {
+		t.Fatalf("expected user + dashboard plugin sections, got %d:\n%s", got, out.TOML)
+	}
+	if !strings.Contains(out.TOML, `name = "hook"`) || !strings.Contains(out.TOML, "kurumi-dashboard-guard") {
+		t.Fatalf("both plugins must be present:\n%s", out.TOML)
 	}
 }

@@ -27,7 +27,11 @@
     if (res.status === 304) return { notModified: true };
     const ct = res.headers.get("content-type") || "";
     const data = ct.includes("json") ? await res.json().catch(() => ({})) : await res.text();
-    if (!res.ok) throw new Error((data && data.error) || res.status + " " + res.statusText);
+    if (!res.ok) {
+      const err = new Error((data && data.error) || res.status + " " + res.statusText);
+      err.status = res.status;
+      throw err;
+    }
     return data;
   }
   const api = {
@@ -41,10 +45,39 @@
     servers: [], clients: [], runtime: {}, files: [], activeFile: "",
     view: "home", selectedSrv: "", selectedCli: "",
     panel: {}, hd: {}, core: {}, updateProxy: "", sysProxy: "",
-    needsSetup: false, busy: false,
+    needsSetup: false, busy: false, assetToken: "",
   };
   let lastStateSeq = 0;
   let paneRenderers = {};
+
+  // 素材 URL 加缓存令牌：拉完 HD 原画或切换档位后，浏览器必须立刻换图而不是吃旧缓存。
+  function assetUrl(path) {
+    if (!path) return path;
+    const base = String(path).split("?")[0];
+    if (!S.assetToken) return base;
+    return base + "?v=" + encodeURIComponent(S.assetToken);
+  }
+  function hydrateAssets(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('img[src*="assets/"]').forEach(function (img) {
+      const raw = img.getAttribute("data-raw-src") || img.getAttribute("src");
+      if (!raw) return;
+      img.setAttribute("data-raw-src", raw);
+      const next = assetUrl(raw);
+      if (img.getAttribute("src") !== next) img.setAttribute("src", next);
+    });
+  }
+  function watchAssets() {
+    if (!window.MutationObserver) return;
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        if (m.type !== "childList") return;
+        m.addedNodes.forEach(function (n) {
+          if (n.nodeType === 1) hydrateAssets(n);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
 
   /* ---------------- 基础组件 ---------------- */
   function toast(msg, kind) {
@@ -449,6 +482,7 @@
   async function boot() {
     try {
       const ses = await api.get("/api/session");
+      S.assetToken = ses.assetCacheToken || S.assetToken || "";
       if (ses.authenticated) {
         $("loginGate").hidden = true; $("appShell").hidden = false;
         S.version = ses.version || S.version;
@@ -510,6 +544,7 @@
     });
     $("brandVer").parentElement.parentElement.onclick = () => setView("home");
     buildDial();
+    watchAssets();
     setInterval(tick, 1000); tick();
     setInterval(() => { if (S.ready && !document.hidden) refreshState().catch(() => {}); }, 5000);
   }
@@ -519,6 +554,7 @@
     state: S, api, esc, fmtBytes, pad2, uid, toast, openModal, closeModal, confirmDialog,
     renderFields, collectFields, fieldHTML, SERVER_FIELDS, CLIENT_FIELDS, TUNNEL_FIELDS,
     setSide, rerender: rerenderActive, refresh: refreshState, setView, statusOf, runtime,
+    asset: assetUrl, hydrateAssets,
     createServer, createClient, deleteServer, deleteClient,
     register(view, apiObj) { paneRenderers[view] = apiObj; },
     $, $$,

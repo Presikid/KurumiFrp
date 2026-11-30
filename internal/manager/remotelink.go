@@ -404,12 +404,25 @@ func mergeMaskedRemoteSecrets(prev, upd ClientProfile) ClientProfile {
 	if upd.OIDCClientSecret == maskedRemoteSecret {
 		upd.OIDCClientSecret = prev.OIDCClientSecret
 	}
+	// 优先按隧道 ID 匹配：远控端重命名隧道时名称会变，但 ID 稳定；名称匹配仅作老数据回退。
+	prevByID := make(map[string]TunnelRule, len(prev.Tunnels))
 	prevByName := make(map[string]TunnelRule, len(prev.Tunnels))
 	for _, pt := range prev.Tunnels {
-		prevByName[pt.Name] = pt
+		if pt.ID != "" {
+			prevByID[pt.ID] = pt
+		}
+		if pt.Name != "" {
+			prevByName[pt.Name] = pt
+		}
 	}
 	for i := range upd.Tunnels {
-		old, ok := prevByName[upd.Tunnels[i].Name]
+		old, ok := TunnelRule{}, false
+		if id := upd.Tunnels[i].ID; id != "" {
+			old, ok = prevByID[id]
+		}
+		if !ok {
+			old, ok = prevByName[upd.Tunnels[i].Name]
+		}
 		if !ok {
 			continue
 		}
