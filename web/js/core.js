@@ -265,9 +265,10 @@
     $("schemeLabel").textContent = (S.activeFile || "default.json").replace(/\.json$/, "");
   }
 
+  // [图片, 标题, 取景位置（可省略，默认 44% center）]
   const HERO_SLIDES = [
-    ["assets/s_14.webp", "黄昏天台"], ["assets/k_16.webp", "钟楼黄昏"], ["assets/s_06.webp", "银河铁道站台"],
-    ["assets/s_08.webp", "天台烟花"], ["assets/s_03.webp", "红丝绒歌剧包厢"], ["assets/s_13.webp", "雪夜街角"],
+    ["assets/s_27.webp", "雪松午后", "68% 30%"], ["assets/s_14.webp", "黄昏天台"], ["assets/k_16.webp", "钟楼黄昏"],
+    ["assets/s_06.webp", "银河铁道站台"], ["assets/s_08.webp", "天台烟花"], ["assets/s_03.webp", "红丝绒歌剧包厢"],
   ];
   let heroIdx = 0, heroTimer = null;
   function renderStage() {
@@ -275,8 +276,8 @@
     if (!st) return;
     if (S.view !== "home") { st.hidden = true; return; }
     st.hidden = false;
-    const [src, title] = HERO_SLIDES[heroIdx % HERO_SLIDES.length];
-    st.innerHTML = '<div class="hero-frame"><img class="hero-img" src="' + src + '" alt="" fetchpriority="high" /><div class="hero-scrim"></div>' +
+    const [src, title, pos] = HERO_SLIDES[heroIdx % HERO_SLIDES.length];
+    st.innerHTML = '<div class="hero-frame"><img class="hero-img" src="' + src + '" alt="" fetchpriority="high"' + (pos ? ' style="object-position:' + pos + '"' : '') + ' /><div class="hero-scrim"></div>' +
       '<div class="hero-copy"><p class="eyebrow"><i class="dot13">13</i>KURUMIFRP</p><h1>KurumiFrp</h1>' +
       "<p class=\"lede\">服务端与客户端分开管理，参数全部可视化；表单与 TOML 实时同步；已连接的实例可以直接远控。</p>" +
       '<div class="hero-actions"><button class="btn btn-primary" data-jump="frps"><svg class="i"><use href="#i-server"/></svg>服务端</button>' +
