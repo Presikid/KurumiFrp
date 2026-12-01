@@ -178,7 +178,8 @@
     if (!pane) return;
     const c = selected();
     if (!c) { renderEmpty(pane); return; }
-    if (lastId !== c.id) { formDirty = false; tomlDirty = false; }
+    // 换实例必须连内存草稿一起清：否则上一台客户端的未保存字段会串到下一台的表单里。
+    if (lastId !== c.id) { formDirty = false; tomlDirty = false; formDraft = null; }
     const sig = JSON.stringify(c);
     // 同一实例 + 配置未变：只刷新状态，绝不重建表单/TOML/日志 DOM
     if (lastId === c.id && lastSig === sig && !formDirty && !tomlDirty) { updateDynamic(c); return; }
@@ -205,6 +206,7 @@
     lastSig = "";
     formDirty = false;
     tomlDirty = false;
+    formDraft = null;
     pane.dataset.mode = "empty";
     pane.dataset.cliId = "";
     const has = S.clients.length > 0;
@@ -316,7 +318,7 @@
         await A.api.post("/api/clients/delete", { id: c.id });
         A.toast("已删除客户端实例");
         if (S.selectedCli === c.id) S.selectedCli = "";
-        lastId = ""; lastSig = ""; formDirty = false; tomlDirty = false;
+        lastId = ""; lastSig = ""; formDirty = false; tomlDirty = false; formDraft = null;
         await A.refresh(true);
       });
     };
@@ -1114,8 +1116,10 @@
 
   /* ================= TOML ================= */
   function renderToml(c, box) {
-    if (formDirty && $("frpcGlobalForm") && !tomlDirty) {
-      c = Object.assign({}, c, A.collectFields($("frpcGlobalForm"), A.CLIENT_FIELDS), { tunnels: c.tunnels || [] });
+    if (formDirty && !tomlDirty) {
+      // 可能已经在 TOML 页重绘过（表单节点被销毁）：此时从内存草稿恢复，不能退回旧配置。
+      const draft = $("frpcGlobalForm") ? A.collectFields($("frpcGlobalForm"), A.CLIENT_FIELDS) : formDraft;
+      if (draft) c = Object.assign({}, c, draft, { tunnels: c.tunnels || [] });
     }
     box.innerHTML =
       '<section class="sec">' +
