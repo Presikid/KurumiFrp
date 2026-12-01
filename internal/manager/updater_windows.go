@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -57,9 +58,9 @@ func executePlatformSelfUpdate(pkgPath, currentExePath, dataDir, listenSpec stri
 		_ = os.RemoveAll(pkgDir)
 		return err
 	}
-	// 安装器已接管：此刻文件通常仍被占用删不掉，删失败就留给下次启动的
-	// cleanupStaleUpdateTempDirs 兜底（#40），绝不能因此认为升级失败。
-	_ = os.RemoveAll(pkgDir)
+	// 安装器已接管：ShellExecuteW 是异步返回的，此时 Setup.exe 可能还没打开、也可能正在等 UAC
+	// 提权，任何同步删除都可能把安装包删掉导致自更新失败。这里绝不删，统一交给下次启动的
+	// cleanupStaleUpdateTempDirs（只清理足够旧的目录）兜底。
 	return nil
 }
 
@@ -71,7 +72,11 @@ func cleanupStaleUpdateTempDirs() {
 		return
 	}
 	for _, dir := range matches {
-		_ = os.RemoveAll(dir)
+		// 只清理「足够旧」的目录：并行启动的新进程可能正在使用同一次更新的安装包，
+		// 无差别删除会让正在进行的安装失败。
+		if st, err := os.Stat(dir); err == nil && time.Since(st.ModTime()) > 30*time.Minute {
+			_ = os.RemoveAll(dir)
+		}
 	}
 }
 

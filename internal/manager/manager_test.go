@@ -849,11 +849,22 @@ func TestHDAssetPackPullSwitchAndPurge(t *testing.T) {
 	if app.assets.ActiveTier() != "hd" {
 		t.Fatalf("expected hd after toggle on")
 	}
+	// 历史版本可能留下别的包目录（例如换包前那套），Purge 必须一并清掉，不能只删当前 PackID。
+	strayDir := filepath.Join(dir, "hd_assets", "legacy_pack", "display")
+	if err := os.MkdirAll(strayDir, 0o700); err != nil {
+		t.Fatalf("mkdir stray pack dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(strayDir, "old.webp"), []byte("stale"), 0o600); err != nil {
+		t.Fatalf("write stray file: %v", err)
+	}
 	if _, err := app.assets.Purge(); err != nil {
 		t.Fatalf("Purge failed: %v", err)
 	}
 	if app.assets.ActiveTier() != "embedded" || app.assets.Status().Installed {
 		t.Fatalf("expected clean embedded state after purge: %+v", app.assets.Status())
+	}
+	if _, err := os.Stat(strayDir); !os.IsNotExist(err) {
+		t.Fatalf("purge should remove stale pack dirs, stat err=%v", err)
 	}
 }
 

@@ -1271,3 +1271,10 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 .p-tun-head{display:flex;align-items:center;gap:8px}
 .p-click{cursor:pointer}
 .p-tc-foot{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--ink-3);margin-top:6px}
+
+/* ---- v0.10.0 审查补充：插件行 / 作用域 / 隧道 KV ---- */
+.p-scopes{display:flex;flex-wrap:wrap;gap:10px 18px;margin:2px 0 8px}
+.p-plugin-row{display:grid;grid-template-columns:1.1fr 1.6fr .9fr 1.1fr auto;gap:6px;align-items:center;margin-bottom:6px}
+.p-plugin-row .input{width:100%}
+.p-tun-kv{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:4px}
+@media (max-width:768px){.p-plugin-row{grid-template-columns:1fr 1fr}.p-tun-kv{grid-template-columns:1fr}}

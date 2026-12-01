@@ -378,6 +378,15 @@
         '<header class="sec-head"><span class="ribbon-mark"></span><h2>参数配置</h2>' +
           '<span class="spacer"></span><span class="sec-sub">改完点保存写入草稿；运行中的实例会平滑重启</span></header>' +
         '<div data-p-form>' + A.renderFields(FIELDS, srv) + "</div>" +
+        '<div data-p-extra>' +
+          '<p class="form-group">鉴权附加作用域（auth.additionalScopes）</p>' +
+          '<div class="p-scopes">' +
+            scopeHTML("HeartBeats", srv) + scopeHTML("NewWorkConns", srv) +
+          "</div>" +
+          '<p class="form-group">HTTP 插件（[[httpPlugins]]）</p>' +
+          '<div data-p-plugins>' + pluginRowsHTML(srv) + "</div>" +
+          '<div class="p-btnrow"><button type="button" class="btn btn-tiny" data-p-plugin-add>+ 添加插件</button></div>' +
+        "</div>" +
         '<div class="p-btnrow p-gap">' +
           '<button type="button" class="btn btn-primary" data-p-save><svg class="i"><use href="#i-save"/></svg>保存参数</button>' +
           '<button type="button" class="btn btn-ghost" data-p-reset><svg class="i"><use href="#i-reload"/></svg>还原为已保存</button>' +
@@ -475,13 +484,14 @@
     const host = rc.hostname || "—";
     const plat = [rc.os, rc.arch].filter(Boolean).join("/");
     const ver = [rc.appVersion ? "v" + rc.appVersion : "", rc.frpVersion ? "frp " + rc.frpVersion : ""].filter(Boolean).join(" · ");
-    return '<tr data-remote-row="' + esc(rc.clientId) + '">' +
+    const run = rc.runId || "";
+    return '<tr data-remote-row="' + esc(rc.clientId) + '" data-run-id="' + esc(run) + '">' +
       "<td><span class=\"nm\">" + esc(rc.clientName || rc.clientId) + "</span>" + (ver ? '<span class="p-sub">' + esc(ver) + "</span>" : "") + "</td>" +
       "<td>" + esc(host) + (plat ? ' <span class="p-dim">' + esc(plat) + "</span>" : "") + "</td>" +
       "<td>" + esc(rc.remoteAddr || "—") + "</td>" +
       '<td><span class="pill ' + (online ? "ok" : "off") + '">' + (online ? "在线" : "离线") + "</span></td>" +
       '<td class="num-col" title="由最近一次心跳推算">' + esc(lat) + "</td>" +
-      '<td><button type="button" class="btn btn-tiny" data-remote-go="' + esc(rc.clientId) + '">进入远控</button></td>' +
+      '<td><button type="button" class="btn btn-tiny" data-remote-go="' + esc(rc.clientId) + '" data-run-id="' + esc(run) + '">进入远控</button></td>' +
     "</tr>";
   }
   function boardHTML(srv) {
@@ -800,6 +810,11 @@
     if (!form) { A.toast("参数表单还没渲染好，请切到「参数配置」", "err"); return; }
     clearErrors(form);
     const values = A.collectFields(form, FIELDS);
+    const extra = pane.querySelector("[data-p-extra]");
+    if (extra) {
+      values.authAdditionalScopes = $$("[data-p-scope]", extra).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.pScope; });
+      values.httpPlugins = readPluginRows(extra);
+    }
     const cur = A.state.servers.find(function (x) { return x.id === srv.id; }) || srv;
     // 布尔字段在存储里是「未设置」时，不要把未勾选误解成显式 false（tcpMux / detailedErrorsToClient 官方默认 true）。
     FIELDS.forEach(function (f) {
@@ -929,8 +944,8 @@
       });
     };
   }
-  function openRemote(serverId, clientId) {
-    A.state.remoteTarget = { serverId: serverId, clientId: clientId };
+  function openRemote(serverId, clientId, runId) {
+    A.state.remoteTarget = { serverId: serverId, clientId: clientId, runId: runId || "" };
     if (A.state.view !== "topology") A.setView("topology");
     else A.rerender();
     A.toast("已切到「远控与 P2P」：" + clientId);
@@ -949,12 +964,88 @@
       b.onclick = function () { setTab(b.dataset.tab); };
     });
   }
+  function scopeHTML(scope, srv) {
+    const on = (srv.authAdditionalScopes || []).indexOf(scope) >= 0;
+    return '<label class="sw-row"><span>HeartBeats：' + (scope === "HeartBeats" ? "客户端上报心跳" : "新工作连接") + "</span>" +
+      '<input type="checkbox" data-p-scope="' + scope + '"' + (on ? " checked" : "") + "></label>";
+  }
+  function pluginRowHTML(hp, idx) {
+    hp = hp || {};
+    const v = function (k) { return esc(hp[k] == null ? "" : hp[k]); };
+    return '<div class="p-plugin-row">' +
+      '<input class="input" data-p-plugin-field="name" placeholder="插件名" value="' + v("name") + '" aria-label="插件名 ' + (idx + 1) + '">' +
+      '<input class="input" data-p-plugin-field="addr" placeholder="http://127.0.0.1:9000" value="' + v("addr") + '" aria-label="插件地址">' +
+      '<input class="input" data-p-plugin-field="path" placeholder="/handler" value="' + v("path") + '" aria-label="插件路径">' +
+      '<input class="input" data-p-plugin-field="ops" placeholder="Login,NewProxy" value="' + esc((hp.ops || []).join(",")) + '" aria-label="触发操作">' +
+      '<button type="button" class="btn btn-tiny btn-danger" data-p-plugin-del aria-label="删除插件">×</button>' +
+      "</div>";
+  }
+  function pluginRowsHTML(srv) {
+    const list = srv.httpPlugins || [];
+    if (!list.length) return '<p class="hint">没有自定义 HTTP 插件；内置连接看板插件会自动注入。</p>';
+    return list.map(function (hp, i) { return pluginRowHTML(hp, i); }).join("");
+  }
+  function readPluginRows(extra) {
+    return $$(".p-plugin-row", extra).map(function (row) {
+      const pick = function (k) { const el = row.querySelector('[data-p-plugin-field="' + k + '"]'); return el ? el.value.trim() : ""; };
+      return { name: pick("name"), addr: pick("addr"), path: pick("path") || "/handler", ops: pick("ops").split(/[,\s]+/).filter(Boolean) };
+    }).filter(function (hp) { return hp.name && hp.addr; });
+  }
+  function draftFromForm(body, srv) {
+    const form = body.querySelector("[data-p-form]");
+    const extra = body.querySelector("[data-p-extra]");
+    const values = form ? A.collectFields(form, FIELDS) : {};
+    if (extra) {
+      values.authAdditionalScopes = $$("[data-p-scope]", extra).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.pScope; });
+      values.httpPlugins = readPluginRows(extra);
+    }
+    const cur = A.state.servers.find(function (x) { return x.id === srv.id; }) || srv;
+    FIELDS.forEach(function (f) {
+      if (f.type !== "bool") return;
+      if ((cur[f.key] === undefined || cur[f.key] === null) && values[f.key] === false) delete values[f.key];
+    });
+    return Object.assign({}, cur, values);
+  }
+  function scheduleTomlPreview(body, srv) {
+    clearTimeout(st.previewTimer);
+    st.previewTimer = setTimeout(function () { updateTomlPreview(body, srv); }, 120);
+  }
+  function updateTomlPreview(body, srv) {
+    const pre = body.querySelector("[data-p-tomlpre]");
+    if (!pre) return;
+    const text = renderServerTOML(draftFromForm(body, srv));
+    pre.innerHTML = tomlHighlight(text);
+    const g = body.querySelector("[data-p-pregutter]");
+    if (g) g.innerHTML = gutterHTML(text);
+    const card = body.querySelector("[data-p-tomlcard]");
+    const cnt = card && card.querySelector(".cnt");
+    if (cnt) cnt.textContent = (text.split("\n").length - 1) + " 行";
+  }
+
   function wireParams(body, srv) {
     const form = body.querySelector("[data-p-form]");
     if (form) {
-      const mark = function () { st.dirty = true; refreshDirtyHint(body); };
+      const mark = function () { st.dirty = true; refreshDirtyHint(body); scheduleTomlPreview(body, srv); };
       form.addEventListener("input", mark);
       form.addEventListener("change", mark);
+    }
+    const extraBox = body.querySelector("[data-p-extra]");
+    if (extraBox) {
+      extraBox.addEventListener("input", function () { scheduleTomlPreview(body, srv); });
+      extraBox.addEventListener("change", function () { scheduleTomlPreview(body, srv); });
+      const add = extraBox.querySelector("[data-p-plugin-add]");
+      if (add) add.onclick = function () {
+        const list = extraBox.querySelector("[data-p-plugins]");
+        if (list) list.insertAdjacentHTML("beforeend", pluginRowHTML({}, list.children.length));
+        scheduleTomlPreview(body, srv);
+      };
+      extraBox.addEventListener("click", function (e) {
+        const del = e.target.closest("[data-p-plugin-del]");
+        if (!del) return;
+        const row = del.closest(".p-plugin-row");
+        if (row) row.remove();
+        scheduleTomlPreview(body, srv);
+      });
     }
     const saveBtn = body.querySelector("[data-p-save]");
     if (saveBtn) saveBtn.onclick = function () { runBtn(saveBtn, function () { return saveParams(srv); }); };
@@ -1069,11 +1160,11 @@
     $$("[data-remote-go]", body).forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation();
-        openRemote(srv.id, b.dataset.remoteGo);
+        openRemote(srv.id, b.dataset.remoteGo, b.dataset.runId);
       };
     });
     $$("[data-remote-row]", body).forEach(function (tr) {
-      tr.onclick = function () { openRemote(srv.id, tr.dataset.remoteRow); };
+      tr.onclick = function () { openRemote(srv.id, tr.dataset.remoteRow, tr.dataset.runId); };
     });
   }
   function wireLogs(body) {
@@ -1239,6 +1330,7 @@
 
   A.register("frps", {
     render: render,
+    closeStream: stopStream,
     save: function () {
       const srv = currentSrv();
       if (!srv) return;

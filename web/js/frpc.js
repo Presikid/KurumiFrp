@@ -33,6 +33,7 @@
   let lastId = "";
   let lastSig = "";
   let formDirty = false;
+  let tomlSyncTimer = 0;
   let tomlDirty = false;
 
   const logs = {
@@ -327,7 +328,9 @@
 
   async function switchSub(next) {
     if (next === sub || !SUBS.some((x) => x[0] === next)) return;
-    if (formDirty || tomlDirty) {
+    // 全局参数 → TOML：把未保存的草稿直接带过去渲染（renderToml 会读表单），不要弹「放弃修改」，
+    // 否则用户改完表单切过去看到的仍是旧配置。其它切换仍保留丢弃确认。
+    if (tomlDirty || (formDirty && next !== "toml")) {
       const ok = await askDiscard("「" + (formDirty ? "全局参数" : "frpc.toml") + "」有未保存的修改，切换标签后将丢失。");
       if (!ok) return;
       formDirty = false;
@@ -448,6 +451,25 @@
     A.toast(msg || "客户端配置已保存");
     lastSig = "";
     await A.refresh(true);
+  }
+
+  function scheduleTomlSync(c) {
+    clearTimeout(tomlSyncTimer);
+    tomlSyncTimer = setTimeout(function () {
+      const root = $("frpcGlobalForm");
+      const ta = $("frpcTomlText");
+      if (!root || !ta || tomlDirty) return;
+      const draft = Object.assign({}, c, A.collectFields(root, A.CLIENT_FIELDS), { tunnels: c.tunnels || [] });
+      ta.value = renderClientTOML(draft);
+      const gutter = $("frpcTomlGutter");
+      if (gutter) {
+        let html = "", n = ta.value.split("\n").length;
+        for (let i = 1; i <= n; i++) html += "<div>" + i + "</div>";
+        gutter.innerHTML = html;
+        const cnt = $("frpcTomlCount");
+        if (cnt) cnt.textContent = n + " 行";
+      }
+    }, 160);
   }
 
   function clientPayload(c, tunnels) {
@@ -790,6 +812,33 @@
     return Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8);
   }
 
+  function kvText(map) {
+    return Object.keys(map || {}).sort().map(function (k) { return k + " = " + map[k]; }).join("\n");
+  }
+  function kvBlock(key, label, map) {
+    return '<label class="field field-wide"><span>' + esc(label) + "</span>" +
+      '<textarea class="input" rows="2" data-tun-kv="' + key + '" placeholder="每行一个 k = v" spellcheck="false">' + esc(kvText(map)) + "</textarea></label>";
+  }
+  function parseKvLines(text) {
+    const out = {};
+    String(text || "").split("\n").forEach(function (line) {
+      const t = line.trim();
+      if (!t || t.charAt(0) === "#") return;
+      const i = t.indexOf("=");
+      if (i <= 0) return;
+      const k = t.slice(0, i).trim(), v = t.slice(i + 1).trim();
+      if (k) out[k] = v;
+    });
+    return out;
+  }
+  function readTunKv(root) {
+    const get = function (key) {
+      const el = root.querySelector('[data-tun-kv="' + key + '"]');
+      return el ? parseKvLines(el.value) : {};
+    };
+    return { pluginHeaders: get("pluginHeaders"), healthCheckHeaders: get("healthCheckHeaders"), metadatas: get("metadatas"), annotations: get("annotations") };
+  }
+
   function openTunnelModal(c, existing) {
     const isNew = !existing;
     const draft = Object.assign({
@@ -813,6 +862,12 @@
       width: "820px",
       body: '<p class="hint p-tun-hint" id="frpcTunHint"></p>' +
         '<div id="frpcTunForm">' + A.renderFields(fields, draft) + "</div>" +
+        '<div class="p-tun-kv">' +
+          kvBlock("pluginHeaders", "插件请求头（plugin.requestHeaders.set）", existing && existing.pluginHeaders) +
+          kvBlock("healthCheckHeaders", "健康检查请求头（healthCheck.headers.set）", existing && existing.healthCheckHeaders) +
+          kvBlock("metadatas", "元数据（metadatas）", existing && existing.metadatas) +
+          kvBlock("annotations", "注解（annotations）", existing && existing.annotations) +
+        "</div>" +
         '<p class="err" id="frpcTunErr" hidden></p>',
       foot: '<button type="button" class="btn btn-ghost" data-close>取消</button><span class="spacer"></span>' +
         '<button type="button" class="btn btn-primary" id="frpcTunSave">' + (isNew ? "新增隧道" : "保存修改") + "</button>",
@@ -838,6 +893,12 @@
       }
       errEl.hidden = true;
       const tun = buildTunnel(raw, existing);
+      // KV 编辑器在 #frpcTunForm 之外（与字段表单同级），从弹窗容器读。
+      const kv = readTunKv(A.$("modalBody") || root);
+      tun.pluginHeaders = kv.pluginHeaders;
+      tun.healthCheckHeaders = kv.healthCheckHeaders;
+      tun.metadatas = kv.metadatas;
+      tun.annotations = kv.annotations;
       const next = (c.tunnels || []).slice();
       if (existing) {
         const idx = next.findIndex((x) => tunnelKey(x) === tunnelKey(existing));
@@ -1018,6 +1079,7 @@
     const root = $("frpcGlobalForm");
     const mark = () => {
       if (!formDirty) { formDirty = true; updateDirtyUI(); }
+      scheduleTomlSync(c);
       const errEl = $("frpcFormErr");
       if (errEl && !errEl.hidden) { errEl.hidden = true; errEl.textContent = ""; }
       root.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute("aria-invalid"));
@@ -1040,6 +1102,9 @@
 
   /* ================= TOML ================= */
   function renderToml(c, box) {
+    if (formDirty && $("frpcGlobalForm") && !tomlDirty) {
+      c = Object.assign({}, c, A.collectFields($("frpcGlobalForm"), A.CLIENT_FIELDS), { tunnels: c.tunnels || [] });
+    }
     box.innerHTML =
       '<section class="sec">' +
       '<header class="sec-head"><span class="ribbon-mark" aria-hidden="true"></span><h2>客户端 TOML</h2>' +
@@ -1630,7 +1695,7 @@
   }
 
   /* ================= 事件 ================= */
-  A.register("frpc", { render: render, save: function () {
+  A.register("frpc", { render: render, closeStream: stopLogs, save: function () {
     const c = selected();
     if (!c) return;
     if (sub === "toml" && tomlDirty) { saveToml(c, $("frpcTomlSave")); return; }

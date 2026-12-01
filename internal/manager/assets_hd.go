@@ -375,6 +375,14 @@ func (m *AssetPackManager) Purge() (HDAssetStatus, error) {
 	m.expectedBytes = 0
 	m.currentAsset = ""
 	packDir := filepath.Join(m.rootDir, sanitizePackID(m.state.PackID))
+	// 历史版本可能留下其它包目录（例如先拉过另一套），一并清掉，避免几十 MB 残留。
+	if entries, err := os.ReadDir(m.rootDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				_ = os.RemoveAll(filepath.Join(m.rootDir, e.Name()))
+			}
+		}
+	}
 	m.state.PreferHD = false
 	m.state.Files = make(map[string]string)
 	m.state.FileSHA256 = make(map[string]string)
@@ -549,9 +557,14 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, gen uint64, proxyStr,
 			break
 		}
 	}
-	// Merge companion classic pack (webui_v094) when pulling sunburst_dal so both s_* and k_* slots upgrade together
-	if resolvedRef != "" && packID == "sunburst_dal" {
-		compURL := fmt.Sprintf("%s/%s/assets/material/webui_v094/manifest.json", strings.TrimRight(m.rawBase, "/"), resolvedRef)
+	// 两套原画包共用同一个 display 目录、键位互补（s_* 39 张 + k_* 35 张 = 74 张），
+	// 无论用户拉哪一套都要把另一套一并拉下来，否则首页/画廊里另一套图片会悄悄退回压缩图。
+	if resolvedRef != "" {
+		companion := "webui_v094"
+		if packID == "webui_v094" {
+			companion = "sunburst_dal"
+		}
+		compURL := fmt.Sprintf("%s/%s/assets/material/%s/manifest.json", strings.TrimRight(m.rawBase, "/"), resolvedRef, companion)
 		if compMan, cErr := fetchRemoteAssetManifest(ctx, manifestClient, compURL); cErr == nil && len(compMan.Assets) > 0 {
 			manifest.Assets = append(manifest.Assets, compMan.Assets...)
 		}

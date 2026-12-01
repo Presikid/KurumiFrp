@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # VERSION 与 internal/version/version.go 的 Current 不一致时直接退出，避免打出版本错位的安装包。
 VERSION = bundled_frp.app_version(ROOT)
 # 固定包内文件时间戳与 rpm/dpkg 的 buildtime，使同样输入的 deb/rpm 字节级可复现（#55）。
-SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '0'))
+SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH') or '0')
 REPRODUCIBLE_ENV = dict(os.environ, SOURCE_DATE_EPOCH=str(SOURCE_DATE_EPOCH))
 OUT = ROOT / 'dist-native'
 

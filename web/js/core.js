@@ -263,6 +263,7 @@
     const srvRows = S.servers.map((x) => item("srv", x)).join("");
     const cliRows = S.clients.map((x) => item("cli", x)).join("");
     box.innerHTML =
+      (S.configWarning ? '<div class="warn-band">' + esc(S.configWarning) + "</div>" : "") +
       '<div class="list-head"><h2>实例目录</h2><span class="badge-soft">' + (S.servers.length + S.clients.length) + " 个</span></div>" +
       '<label class="search"><svg class="i"><use href="#i-search"/></svg><input id="rosterSearch" type="search" placeholder="搜索实例" /></label>' +
       '<p class="group-label">服务端 <span>' + S.servers.length + '</span><button type="button" class="mini-add" data-new="srv" title="新建服务端">+</button></p>' +
@@ -426,6 +427,9 @@
     S.core = data.core || {};
     S.updateProxy = data.updateProxy || "";
     S.sysProxy = data.systemProxy || "";
+    S.configWarning = data.activeConfigMissing
+      ? "当前配置方案文件丢失，已回退到 default.json（请检查 data/configs/）。"
+      : (data.activeConfigCorrupt ? "检测到损坏的配置方案，已备份为 " + data.activeConfigCorrupt + "。" : "");
     if (!S.selectedSrv && S.servers[0]) S.selectedSrv = S.servers[0].id;
     if (!S.selectedCli && S.clients[0]) S.selectedCli = S.clients[0].id;
     S.ready = true;
@@ -461,6 +465,15 @@
 
   /* ---------------- 登录 ---------------- */
   function enterLogin(msg) {
+    // 401 过期退回登录页时，先关掉各面板正在跑的 SSE 日志流并清空旧 DOM，避免未认证状态下继续收数据/残留敏感内容。
+    Object.keys(paneRenderers).forEach(function (k) {
+      try { if (paneRenderers[k] && typeof paneRenderers[k].closeStream === "function") paneRenderers[k].closeStream(); } catch (e) { /* ignore */ }
+    });
+    closeModal();
+    ["paneHome", "paneFrps", "paneFrpc", "paneTopology", "paneSystem", "sidePane", "stage"].forEach(function (id) {
+      const el = $(id);
+      if (el) el.innerHTML = "";
+    });
     $("appShell").hidden = true;
     $("loginGate").hidden = false;
     if (msg) { const e = $("loginError"); e.hidden = false; e.textContent = msg; }
@@ -554,7 +567,7 @@
     state: S, api, esc, fmtBytes, pad2, uid, toast, openModal, closeModal, confirmDialog,
     renderFields, collectFields, fieldHTML, SERVER_FIELDS, CLIENT_FIELDS, TUNNEL_FIELDS,
     setSide, rerender: rerenderActive, refresh: refreshState, setView, statusOf, runtime,
-    asset: assetUrl, hydrateAssets,
+    asset: assetUrl, assetUrl: assetUrl, hydrateAssets,
     createServer, createClient, deleteServer, deleteClient,
     register(view, apiObj) { paneRenderers[view] = apiObj; },
     $, $$,

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # VERSION 与 internal/version/version.go 的 Current 不一致时直接退出，避免打出版本错位的安装包。
 VERSION = bundled_frp.app_version(ROOT)
 # 归档内文件时间戳固定为 0（SOURCE_DATE_EPOCH 语义），配合 gzip mtime=0 保证字节级可复现（#55）。
-SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH', '0'))
+SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH') or '0')
 OUT = ROOT / 'dist-native'
 
 TARGETS = {

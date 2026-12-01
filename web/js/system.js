@@ -693,10 +693,7 @@
       '<p class="hint">内置素材 ' + esc(A.fmtBytes(s.embeddedBytes || 0)) + "；" +
       (s.installedAt ? "上次安装 " + esc(fmtTime(s.installedAt)) : "尚未安装过 HD 素材包") +
       (s.sourceRepo ? "；来源 " + esc(s.sourceRepo) + (s.sourceRef ? "@" + esc(s.sourceRef) : "") : "") + "。</p>" +
-      '<label class="field" style="max-width:320px"><span>素材包</span><select class="input" id="pPackSel"' + (downloading ? " disabled" : "") + ">" +
-      [["sunburst_dal", "精选原画包 sunburst_dal（39 张）"], ["webui_v094", "经典 WebUI 原画包 webui_v094（35 张）"]].map(function (it) {
-        return '<option value="' + it[0] + '"' + ((s.packId || "sunburst_dal") === it[0] ? " selected" : "") + ">" + esc(it[1]) + "</option>";
-      }).join("") + "</select></label>" +
+      '<p class="hint">两套原画包（sunburst_dal 39 张 + webui_v094 35 张）会一并下载，覆盖首页轮播与画廊全部 74 张。</p>' +
       '<div class="hero-actions">' +
       actBtn("hd-pull", downloading ? "正在拉取…" : (s.installed ? "重新拉取" : "拉取 HD 素材包"), "btn-primary", "i-download", downloading ? " disabled" : "") +
       '<button type="button" class="btn btn-ghost" data-p-act="hd-cancel"' + (downloading ? "" : " disabled") + ">" + ic("i-x") + "取消</button>" +
@@ -792,9 +789,7 @@
   }
   async function hdPull() {
     await run("hd-pull", null, async function () {
-      const sel = A.$("pPackSel");
-      const packId = sel ? sel.value : "";
-      const st = await A.api.post("/api/assets/hd/pull", packId ? { packId: packId } : {});
+      const st = await A.api.post("/api/assets/hd/pull", { packId: "sunburst_dal" });
       S.hd = st || {};
       syncAssetToken(st);
       lastSig = "";
@@ -818,6 +813,7 @@
         await run("hd-purge", null, async function () {
           const st = await A.api.post("/api/assets/hd/purge", {});
           S.hd = st || {};
+          syncAssetToken(st);
           lastSig = "";
           render();
         }, "HD 素材已清理");
@@ -910,7 +906,7 @@
     const a = lbState.list[lbState.idx];
     if (!a) return;
     const img = A.$("sysLbImg");
-    if (img) { img.src = a.src; img.alt = galTitle(a, lbState.idx); }
+    if (img) { img.src = A.assetUrl(a.src); img.alt = galTitle(a, lbState.idx); }
     const t = A.$("sysLbTitle");
     if (t) t.textContent = galTitle(a, lbState.idx);
     const s = A.$("sysLbSub");
