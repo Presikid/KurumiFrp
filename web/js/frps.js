@@ -966,7 +966,7 @@
   }
   function scopeHTML(scope, srv) {
     const on = (srv.authAdditionalScopes || []).indexOf(scope) >= 0;
-    return '<label class="sw-row"><span>HeartBeats：' + (scope === "HeartBeats" ? "客户端上报心跳" : "新工作连接") + "</span>" +
+    return '<label class="sw-row"><span>' + esc(scope) + "：" + (scope === "HeartBeats" ? "客户端上报心跳" : "新工作连接") + "</span>" +
       '<input type="checkbox" data-p-scope="' + scope + '"' + (on ? " checked" : "") + "></label>";
   }
   function pluginRowHTML(hp, idx) {
@@ -977,6 +977,7 @@
       '<input class="input" data-p-plugin-field="addr" placeholder="http://127.0.0.1:9000" value="' + v("addr") + '" aria-label="插件地址">' +
       '<input class="input" data-p-plugin-field="path" placeholder="/handler" value="' + v("path") + '" aria-label="插件路径">' +
       '<input class="input" data-p-plugin-field="ops" placeholder="Login,NewProxy" value="' + esc((hp.ops || []).join(",")) + '" aria-label="触发操作">' +
+      '<label class="p-plugin-tls"><input type="checkbox" data-p-plugin-field="tlsVerify"' + (hp.tlsVerify ? " checked" : "") + "> TLS 校验</label>" +
       '<button type="button" class="btn btn-tiny btn-danger" data-p-plugin-del aria-label="删除插件">×</button>' +
       "</div>";
   }
@@ -988,7 +989,8 @@
   function readPluginRows(extra) {
     return $$(".p-plugin-row", extra).map(function (row) {
       const pick = function (k) { const el = row.querySelector('[data-p-plugin-field="' + k + '"]'); return el ? el.value.trim() : ""; };
-      return { name: pick("name"), addr: pick("addr"), path: pick("path") || "/handler", ops: pick("ops").split(/[,\s]+/).filter(Boolean) };
+      const tlsEl = row.querySelector('[data-p-plugin-field="tlsVerify"]');
+      return { name: pick("name"), addr: pick("addr"), path: pick("path") || "/handler", ops: pick("ops").split(/[,\s]+/).filter(Boolean), tlsVerify: !!(tlsEl && tlsEl.checked) };
     }).filter(function (hp) { return hp.name && hp.addr; });
   }
   function draftFromForm(body, srv) {
@@ -1023,28 +1025,29 @@
   }
 
   function wireParams(body, srv) {
+    const mark = function () { st.dirty = true; refreshDirtyHint(body); scheduleTomlPreview(body, srv); };
     const form = body.querySelector("[data-p-form]");
     if (form) {
-      const mark = function () { st.dirty = true; refreshDirtyHint(body); scheduleTomlPreview(body, srv); };
       form.addEventListener("input", mark);
       form.addEventListener("change", mark);
     }
     const extraBox = body.querySelector("[data-p-extra]");
     if (extraBox) {
-      extraBox.addEventListener("input", function () { scheduleTomlPreview(body, srv); });
-      extraBox.addEventListener("change", function () { scheduleTomlPreview(body, srv); });
+      // 作用域勾选、插件增删/编辑同样属于未保存修改：必须标脏，否则后台轮询会整块重绘冲掉它们。
+      extraBox.addEventListener("input", mark);
+      extraBox.addEventListener("change", mark);
       const add = extraBox.querySelector("[data-p-plugin-add]");
       if (add) add.onclick = function () {
         const list = extraBox.querySelector("[data-p-plugins]");
         if (list) list.insertAdjacentHTML("beforeend", pluginRowHTML({}, list.children.length));
-        scheduleTomlPreview(body, srv);
+        mark();
       };
       extraBox.addEventListener("click", function (e) {
         const del = e.target.closest("[data-p-plugin-del]");
         if (!del) return;
         const row = del.closest(".p-plugin-row");
         if (row) row.remove();
-        scheduleTomlPreview(body, srv);
+        mark();
       });
     }
     const saveBtn = body.querySelector("[data-p-save]");

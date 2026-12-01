@@ -565,7 +565,13 @@ func (m *AssetPackManager) runPullJob(ctx context.Context, gen uint64, proxyStr,
 			companion = "sunburst_dal"
 		}
 		compURL := fmt.Sprintf("%s/%s/assets/material/%s/manifest.json", strings.TrimRight(m.rawBase, "/"), resolvedRef, companion)
-		if compMan, cErr := fetchRemoteAssetManifest(ctx, manifestClient, compURL); cErr == nil && len(compMan.Assets) > 0 {
+		compMan, cErr := fetchRemoteAssetManifest(ctx, manifestClient, compURL)
+		if cErr != nil {
+			// 伴随包清单拉不到时不能静默成功，否则用户会看到「已安装」其实只有一套（39 张）。
+			finalErr = fmt.Errorf("拉取伴随原画包 %s 清单失败: %w", companion, cErr)
+			return
+		}
+		if len(compMan.Assets) > 0 {
 			manifest.Assets = append(manifest.Assets, compMan.Assets...)
 		}
 	}

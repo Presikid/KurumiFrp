@@ -772,6 +772,9 @@ func TestHDAssetPackPullSwitchAndPurge(t *testing.T) {
 		switch r.URL.Path {
 		case "/main/assets/material/webui_v094/manifest.json":
 			_ = json.NewEncoder(w).Encode(manifest)
+		case "/main/assets/material/sunburst_dal/manifest.json":
+			// 拉经典包时会一并请求精选包清单；返回合法空清单表示该包无额外条目。
+			_ = json.NewEncoder(w).Encode(AssetPackManifest{SchemaVersion: 1})
 		case "/main/assets/material/webui_v094/originals/16x9_stage/k_02.jpg":
 			_, _ = w.Write(hdSceneBytes)
 		case "/main/assets/material/webui_v094/cutouts_hd/k_17.webp":
@@ -1205,4 +1208,45 @@ func TestV098ConcurrentRebindAndWebUIIntegrity(t *testing.T) {
 			t.Fatalf("embedded web/%s missing or truncated: err=%v len=%d", requiredFile, rErr, len(b))
 		}
 	}
+}
+
+// 伴随原画包清单拉不到时必须让整次拉取失败，不能「只装一半还报成功」。
+func TestHDAssetPullFailsWhenCompanionManifestUnavailable(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/main/assets/material/webui_v094/manifest.json" {
+			_ = json.NewEncoder(w).Encode(AssetPackManifest{
+				SchemaVersion: 1,
+				Assets:        []AssetManifestEntry{{ID: "02", Key: "k_02", Original: AssetFileMeta{Path: "x", SHA256: strings.Repeat("a", 64)}}},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	app, err := NewApp(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.updater.allowLocal = true
+	app.assets.rawBase = ts.URL
+
+	if _, err := app.assets.StartPull(nil, "main", "webui_v094"); err != nil {
+		t.Fatalf("StartPull: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := app.assets.Status(); !st.Downloading {
+			if !strings.Contains(st.LastError, "伴随") {
+				t.Fatalf("expected companion-manifest error, got %q", st.LastError)
+			}
+			if app.assets.ActiveTier() != "embedded" || app.assets.Status().Installed {
+				t.Fatalf("failed pull must not mark HD installed: %+v", app.assets.Status())
+			}
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatal("pull did not finish")
 }

@@ -34,6 +34,8 @@
   let lastSig = "";
   let formDirty = false;
   let tomlSyncTimer = 0;
+  // 切到 TOML 时 #frpcGlobalForm 会被销毁，这里存一份内存草稿，保证顶栏保存/切回全局参数都不丢改动。
+  let formDraft = null;
   let tomlDirty = false;
 
   const logs = {
@@ -294,6 +296,7 @@
     if (save) save.onclick = () => busyBtn(save, async () => {
       if (sub === "global") await saveForm(c, false);
       else if (sub === "toml" && tomlDirty) await saveToml(c);
+      else if (formDirty) await saveForm(c, false); // TOML 标签页下点保存：提交全局参数草稿而不是旧配置
       else await saveAsIs(c, "客户端配置已保存，并已热重载");
     });
     const imp = $("frpcImportBtn");
@@ -330,11 +333,18 @@
     if (next === sub || !SUBS.some((x) => x[0] === next)) return;
     // 全局参数 → TOML：把未保存的草稿直接带过去渲染（renderToml 会读表单），不要弹「放弃修改」，
     // 否则用户改完表单切过去看到的仍是旧配置。其它切换仍保留丢弃确认。
-    if (tomlDirty || (formDirty && next !== "toml")) {
+    if (sub === "global" && formDirty) {
+      const root = $("frpcGlobalForm");
+      if (root) formDraft = A.collectFields(root, A.CLIENT_FIELDS);
+    }
+    // 带着草稿从 TOML 切回「全局参数」是恢复编辑，不是放弃修改：直接回填，不弹丢弃确认。
+    const keepDraft = !!formDraft && formDirty && next === "global";
+    if (tomlDirty || (formDirty && next !== "toml" && !keepDraft)) {
       const ok = await askDiscard("「" + (formDirty ? "全局参数" : "frpc.toml") + "」有未保存的修改，切换标签后将丢失。");
       if (!ok) return;
       formDirty = false;
       tomlDirty = false;
+      formDraft = null;
     }
     if (sub === "logs") stopLogs();
     sub = next;
@@ -498,14 +508,15 @@
 
   async function saveForm(c, silent) {
     const root = $("frpcGlobalForm");
-    if (!root) return saveAsIs(c, silent ? "" : "客户端配置已保存，并已热重载");
-    const data = A.collectFields(root, A.CLIENT_FIELDS);
+    if (!root && !formDraft) return saveAsIs(c, silent ? "" : "客户端配置已保存，并已热重载");
+    const data = root ? A.collectFields(root, A.CLIENT_FIELDS) : Object.assign({}, formDraft);
     const bad = validateClient(data);
     if (bad) { showFormError(bad.msg, bad.key); const err = new Error(bad.msg); err.silent = true; throw err; }
     clearFormError();
     const payload = Object.assign({}, c, data, { tunnels: c.tunnels || [] });
     await A.api.post("/api/clients/save", payload);
     formDirty = false;
+    formDraft = null;
     updateDirtyUI();
     if (!silent) A.toast("客户端配置已保存，并已热重载");
     lastSig = "";
@@ -864,7 +875,7 @@
         '<div id="frpcTunForm">' + A.renderFields(fields, draft) + "</div>" +
         '<div class="p-tun-kv">' +
           kvBlock("pluginHeaders", "插件请求头（plugin.requestHeaders.set）", existing && existing.pluginHeaders) +
-          kvBlock("healthCheckHeaders", "健康检查请求头（healthCheck.headers.set）", existing && existing.healthCheckHeaders) +
+          kvBlock("healthCheckHeaders", "健康检查请求头（[[proxies.healthCheck.httpHeaders]]）", existing && existing.healthCheckHeaders) +
           kvBlock("metadatas", "元数据（metadatas）", existing && existing.metadatas) +
           kvBlock("annotations", "注解（annotations）", existing && existing.annotations) +
         "</div>" +
@@ -1058,7 +1069,7 @@
 
   /* ================= 全局参数 ================= */
   function renderGlobal(c, box) {
-    const display = Object.assign({}, c);
+    const display = Object.assign({}, c, formDraft || {});
     if (display.remoteCtrlEnabled === undefined || display.remoteCtrlEnabled === null) display.remoteCtrlEnabled = true;
     A.CLIENT_FIELDS.forEach((f) => {
       if (f.type === "number" && f.key !== "serverPort" && !display[f.key]) display[f.key] = "";
@@ -1094,6 +1105,7 @@
       const ok = await askDiscard("全局参数有未保存的修改，重置为已保存的值？");
       if (!ok) return;
       formDirty = false;
+      formDraft = null;
       clearFormError();
       paintSub(c);
       updateDirtyUI();
@@ -1177,6 +1189,8 @@
       errEl.hidden = true;
       const out = await A.api.post("/api/clients/save-toml", { id: c.id, toml: raw });
       tomlDirty = false;
+      formDirty = false;
+      formDraft = null;
       updateDirtyUI();
       if (out && typeof out.toml === "string") {
         ta.value = out.toml;
