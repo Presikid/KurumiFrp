@@ -1,4 +1,9 @@
-"""Download and SHA-256 verify official fatedier/frp (frpc + frps) binaries for packaging."""
+"""Download and SHA-256 verify official fatedier/frp (frpc + frps) binaries for packaging.
+
+Also hosts the shared packaging helpers that keep release artifacts reproducible: the pinned
+upstream frp tag (scripts/frp_version.txt) and the app version cross-check against
+internal/version/version.go.
+"""
 from functools import lru_cache
 import hashlib
 import io
@@ -11,6 +16,11 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+HERE = Path(__file__).resolve().parent
+PINNED_TAG_FILE = HERE / 'frp_version.txt'
+TAG_RE = re.compile(r'v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}')
+SEMVER_RE = re.compile(r'(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})')
+
 
 class OfficialRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -21,15 +31,44 @@ class OfficialRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def pinned_tag():
+    """读取 scripts/frp_version.txt 固定的 frp 版本，避免 /releases/latest 漂移导致构建不可复现。"""
+    tag = PINNED_TAG_FILE.read_text(encoding='utf-8').strip()
+    if not TAG_RE.fullmatch(tag):
+        raise ValueError(f'invalid pinned frp tag in {PINNED_TAG_FILE.name}: {tag!r}')
+    return tag
+
+
+def app_version(root):
+    """读取根目录 VERSION，并与 internal/version/version.go 的 Current 交叉校验。"""
+    version = (Path(root) / 'VERSION').read_text(encoding='utf-8').strip()
+    if not SEMVER_RE.fullmatch(version):
+        raise SystemExit(f'invalid three-segment SemVer in VERSION (expected MAJOR.MINOR.PATCH): {version}')
+    source = (Path(root) / 'internal/version/version.go').read_text(encoding='utf-8')
+    match = re.search(r'^const Current = "([^"]+)"$', source, re.MULTILINE)
+    if match is None:
+        raise SystemExit('cannot parse `const Current` from internal/version/version.go')
+    if match.group(1) != version:
+        raise SystemExit(
+            f'VERSION={version} does not match internal/version/version.go Current={match.group(1)}; '
+            'update both files together before packaging'
+        )
+    return version
+
+
 @lru_cache(maxsize=1)
-def release_metadata():
+def release_metadata(tag=None):
+    tag = pinned_tag() if tag is None else tag
+    if not TAG_RE.fullmatch(tag):
+        raise ValueError(f'invalid official frp tag: {tag}')
     supplied = os.environ.get('KURUMI_FRP_RELEASE')
     if supplied is None:
         headers = {'User-Agent': 'KurumiFRP-Packager', 'Accept': 'application/vnd.github+json'}
         gh_tok = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
         if gh_tok:
             headers['Authorization'] = f'Bearer {gh_tok}'
-        req = urllib.request.Request('https://api.github.com/repos/fatedier/frp/releases/latest', headers=headers)
+        # 按固定 tag 取元数据（而不是 /releases/latest），配合 frp_version.txt 固定上游版本。
+        req = urllib.request.Request(f'https://api.github.com/repos/fatedier/frp/releases/tags/{tag}', headers=headers)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OfficialRedirect())
         with opener.open(req, timeout=60) as resp:
             raw = resp.read((4 << 20) + 1)
@@ -39,7 +78,9 @@ def release_metadata():
         raise ValueError('official frp release metadata exceeds 4 MiB')
     rel = json.loads(raw)
     if rel.get('draft') is not False or rel.get('prerelease') is not False:
-        raise ValueError('latest fatedier/frp release is not a stable release')
+        raise ValueError('fatedier/frp release is not a stable release')
+    if rel.get('tag_name') != tag:
+        raise ValueError(f'release metadata tag {rel.get("tag_name")!r} does not match pinned tag {tag!r}')
     return rel
 
 
@@ -60,13 +101,14 @@ def resolve_asset(release, tag, platform):
 def prepare(platform, target):
     release = release_metadata()
     tag = release['tag_name']
-    if not re.fullmatch(r'v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}', tag):
-        raise ValueError(f'invalid official frp tag: {tag}')
 
     resolved_plat, prefix, suffix, asset = resolve_asset(release, tag, platform)
     url = f"https://github.com/fatedier/frp/releases/download/{tag}/{asset['name']}"
     size = asset.get('size')
     digest = asset.get('digest')
+    # 上游资产必须带 sha256 digest 且逐字节匹配：缺失即报错，不做「有就校验、没有就跳过」的弱校验。
+    if not isinstance(digest, str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
+        raise ValueError('official frp release asset metadata lacks a sha256 digest; refusing unverifiable download')
     if asset.get('browser_download_url') != url or not isinstance(size, int) or not (0 < size <= (160 << 20)):
         raise ValueError('invalid official asset metadata')
 
@@ -78,9 +120,8 @@ def prepare(platform, target):
     if len(body) != size:
         raise ValueError('official frp archive size mismatch')
     actual_sha256 = hashlib.sha256(body).hexdigest()
-    if digest:
-        if not re.fullmatch(r'sha256:[a-f0-9]{64}', digest) or digest != f'sha256:{actual_sha256}':
-            raise ValueError('official frp archive SHA-256 digest mismatch')
+    if digest != f'sha256:{actual_sha256}':
+        raise ValueError('official frp archive SHA-256 digest mismatch')
 
     names = ['frpc.exe', 'frps.exe', 'LICENSE'] if suffix == '.zip' else ['frpc', 'frps', 'LICENSE']
     extracted = {}

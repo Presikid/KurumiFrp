@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -52,7 +53,31 @@ func executePlatformSelfUpdate(pkgPath, currentExePath, dataDir, listenSpec stri
 		}
 	}
 
-	return winShellExec("open", pkgPath, args, filepath.Dir(pkgPath))
+	pkgDir := filepath.Dir(pkgPath)
+	if err := winShellExec("open", pkgPath, args, pkgDir); err != nil {
+		_ = os.RemoveAll(pkgDir)
+		return err
+	}
+	// 安装器已接管：ShellExecuteW 是异步返回的，此时 Setup.exe 可能还没打开、也可能正在等 UAC
+	// 提权，任何同步删除都可能把安装包删掉导致自更新失败。这里绝不删，统一交给下次启动的
+	// cleanupStaleUpdateTempDirs（只清理足够旧的目录）兜底。
+	return nil
+}
+
+// cleanupStaleUpdateTempDirs 清理上一次自更新遗留在 %TEMP%/kurumifrp-update-* 的安装包目录。
+// 安装器运行期间文件被占用，删除会失败；因此进程启动时再补一次（宽容失败，#40）。
+func cleanupStaleUpdateTempDirs() {
+	matches, err := filepath.Glob(filepath.Join(os.TempDir(), "kurumifrp-update-*"))
+	if err != nil {
+		return
+	}
+	for _, dir := range matches {
+		// 只清理「足够旧」的目录：并行启动的新进程可能正在使用同一次更新的安装包，
+		// 无差别删除会让正在进行的安装失败。
+		if st, err := os.Stat(dir); err == nil && time.Since(st.ModTime()) > 30*time.Minute {
+			_ = os.RemoveAll(dir)
+		}
+	}
 }
 
 func winShellExec(verbStr, fileStr, paramsStr, dirStr string) error {

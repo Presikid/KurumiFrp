@@ -1,6 +1,11 @@
 package manager
 
 import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +13,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,14 +25,17 @@ import (
 
 // App wires together single-user AuthManager, self-contained Store, Official FRP RuntimeSupervisor, and WebUI static assets.
 type App struct {
-	dataDir    string
-	auth       *AuthManager
-	store      *Store
-	runtime    *RuntimeSupervisor
-	updater    *UpdateManager
-	assets     *AssetPackManager
-	panel      *PanelManager
-	staticFS   http.Handler
+	dataDir  string
+	auth     *AuthManager
+	store    *Store
+	runtime  *RuntimeSupervisor
+	updater  *UpdateManager
+	assets   *AssetPackManager
+	panel    *PanelManager
+	staticFS http.Handler
+	// staticText 预压缩文本类内嵌资源（index.html/style.css/js/*.js），staticETag 记录内嵌图片的内容哈希。
+	staticText map[string]*staticTextAsset
+	staticETag map[string]string
 	stateSeq   atomic.Uint64
 	exitCode   atomic.Int32
 	metaMu     sync.RWMutex
@@ -73,6 +82,9 @@ func NewApp(dataDir string, onShutdown func()) (*App, error) {
 
 	subFS, err := fs.Sub(web.Files, ".")
 	if err != nil {
+		return nil, err
+	}
+	if err := app.initStaticAssets(subFS); err != nil {
 		return nil, err
 	}
 	app.staticFS = http.FileServer(http.FS(subFS))
@@ -150,18 +162,26 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. Public session check & login/logout endpoints
+	// 3. Public session check & login endpoint (/api/logout 需要有效会话，已移入认证门禁之后)
 	if path == "/api/session" && r.Method == http.MethodGet {
 		user, ok := a.auth.Authenticated(r)
-		writeJSON(w, http.StatusOK, map[string]any{
+		needsSetup := a.auth.NeedsPasswordSetup()
+		// 未认证时不得泄露真实管理员用户名与密码是否为空（#14）；首启提示仍由 needsPasswordSetup 驱动。
+		resp := map[string]any{
 			"authenticated":      ok,
-			"username":           nonEmptyStr(user, a.auth.Username()),
-			"defaultUsername":    a.auth.Username(),
-			"needsPasswordSetup": a.auth.NeedsPasswordSetup(),
+			"username":           "",
+			"needsPasswordSetup": needsSetup,
 			"version":            version.Current,
 			"activeAssetTier":    a.assets.ActiveTier(),
 			"assetCacheToken":    a.assets.CacheToken(),
-		})
+		}
+		if ok {
+			resp["username"] = user
+			resp["defaultUsername"] = a.auth.Username()
+		} else if needsSetup {
+			resp["defaultUsername"] = "admin"
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -192,13 +212,6 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if path == "/api/logout" && r.Method == http.MethodPost {
-		a.auth.Logout(r)
-		clearSessionCookie(w)
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-
 	// 4. Strictly Authenticated API routes (zero access before login!)
 	if strings.HasPrefix(path, "/api/") {
 		username, ok := a.auth.Authenticated(r)
@@ -220,16 +233,192 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("X-Kurumi-Asset-Tier", "embedded")
-		w.Header().Set("Cache-Control", "public, max-age=60")
+		// 内嵌图带内容哈希 ETag：未变时浏览器只做 304，不重下 8MB 立绘。
+		// 用 5 分钟 max-age 而非 immutable：HD 原画与内嵌同名同 URL，长缓存会让「切到 HD」延迟生效。
+		w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+		if etag, ok := a.staticETag[path]; ok {
+			w.Header().Set("ETag", etag)
+			if etagMatches(r.Header.Get("If-None-Match"), etag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+	}
+
+	// 文本类内嵌资源：预压缩 + 内容哈希 ETag + 长缓存，避免每次进页面重下脚本。
+	if asset, ok := a.staticText[path]; ok && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		serveStaticTextAsset(w, r, asset)
+		return
 	}
 	a.staticFS.ServeHTTP(w, r)
 }
 
-func sanitizeDocForBrowser(doc ConfigDocument) ConfigDocument {
-	for i := range doc.Clients {
-		doc.Clients[i].CtrlSecret = ""
-		doc.Clients[i].AgentToken = ""
+// staticTextAsset is a pre-compressed embedded text asset (index.html / style.css / js/*.js).
+type staticTextAsset struct {
+	contentType  string
+	cacheControl string
+	etag         string
+	raw          []byte
+	gzipped      []byte
+}
+
+// initStaticAssets pre-generates gzip payloads and content-hash ETags for the embedded WebUI assets.
+func (a *App) initStaticAssets(subFS fs.FS) error {
+	a.staticText = make(map[string]*staticTextAsset, 4)
+	a.staticETag = make(map[string]string, 96)
+
+	textAssets := []struct {
+		path         string
+		contentType  string
+		cacheControl string
+	}{
+		{"index.html", "text/html; charset=utf-8", "no-cache"},
+		{"style.css", "text/css; charset=utf-8", "public, max-age=31536000, immutable"},
 	}
+	// 新前端把脚本拆成多个模块（web/js/*.js），全部按文本资源处理：预压缩 + 内容哈希 ETag + 长缓存。
+	if entries, err := fs.ReadDir(subFS, "js"); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".js") {
+				continue
+			}
+			textAssets = append(textAssets, struct {
+				path         string
+				contentType  string
+				cacheControl string
+			}{"js/" + e.Name(), "text/javascript; charset=utf-8", "public, max-age=31536000, immutable"})
+		}
+	}
+	for _, ta := range textAssets {
+		raw, err := fs.ReadFile(subFS, ta.path)
+		if err != nil {
+			return fmt.Errorf("读取内嵌资源 %s 失败: %w", ta.path, err)
+		}
+		// style.css / js 模块用一年期 immutable，但它们的 URL 不带哈希：
+		// 升级后必须换 URL 才不会被旧缓存锁住，所以在 index.html 里给这两处引用带上版本号。
+		if ta.path == "index.html" && version.Current != "" {
+			raw = bytes.ReplaceAll(raw, []byte(`href="style.css"`), []byte(`href="style.css?v=`+version.Current+`"`))
+			// 每个脚本引用都追加版本号，保证升级后浏览器拿到新模块
+			for _, name := range []string{"core.js", "frps.js", "frpc.js", "topology.js", "system.js"} {
+				raw = bytes.ReplaceAll(raw, []byte(`src="js/`+name+`"`), []byte(`src="js/`+name+`?v=`+version.Current+`"`))
+			}
+		}
+		var gz bytes.Buffer
+		zw, err := gzip.NewWriterLevel(&gz, gzip.BestSpeed)
+		if err != nil {
+			return err
+		}
+		if _, err := zw.Write(raw); err != nil {
+			return err
+		}
+		if err := zw.Close(); err != nil {
+			return err
+		}
+		asset := &staticTextAsset{
+			contentType:  ta.contentType,
+			cacheControl: ta.cacheControl,
+			etag:         contentETag(raw),
+			raw:          raw,
+			gzipped:      gz.Bytes(),
+		}
+		a.staticText["/"+ta.path] = asset
+	}
+	// "/" 直接返回 index.html；同时保留 /index.html 的哈希 ETag，避免 FileServer 的 301 重定向。
+	a.staticText["/"] = a.staticText["/index.html"]
+
+	err := fs.WalkDir(subFS, "assets", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		f, err := subFS.Open(p)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		_, copyErr := io.Copy(h, f)
+		_ = f.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		a.staticETag["/"+p] = `"` + hex.EncodeToString(h.Sum(nil)) + `"`
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("扫描内嵌素材失败: %w", err)
+	}
+	return nil
+}
+
+func contentETag(content []byte) string {
+	sum := sha256.Sum256(content)
+	return `"` + hex.EncodeToString(sum[:]) + `"`
+}
+
+// etagMatches implements a tolerant If-None-Match check (handles weak validators and comma lists).
+func etagMatches(header, etag string) bool {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return false
+	}
+	for _, candidate := range strings.Split(header, ",") {
+		candidate = strings.TrimSpace(candidate)
+		candidate = strings.TrimPrefix(candidate, "W/")
+		if candidate == "*" || candidate == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func serveStaticTextAsset(w http.ResponseWriter, r *http.Request, asset *staticTextAsset) {
+	w.Header().Set("Content-Type", asset.contentType)
+	w.Header().Set("Cache-Control", asset.cacheControl)
+	w.Header().Set("ETag", asset.etag)
+	w.Header().Set("Vary", "Accept-Encoding")
+	if etagMatches(r.Header.Get("If-None-Match"), asset.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	body := asset.raw
+	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		body = asset.gzipped
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(strings.ToLower(header), ",") {
+		part = strings.TrimSpace(part)
+		if !strings.HasPrefix(part, "gzip") {
+			continue
+		}
+		if strings.Contains(part, "q=0") && !strings.Contains(part, "q=0.") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func sanitizeDocForBrowser(doc ConfigDocument) ConfigDocument {
+	if len(doc.Clients) == 0 {
+		return doc
+	}
+	// 先复制切片再打码：直接原地清空会通过共享底层数组清掉 store 内存态里的远控密钥（#8）。
+	clients := make([]ClientProfile, len(doc.Clients))
+	copy(clients, doc.Clients)
+	for i := range clients {
+		clients[i].CtrlSecret = ""
+		clients[i].AgentToken = ""
+	}
+	doc.Clients = clients
 	return doc
 }
 
@@ -246,23 +435,32 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		files, _ := a.store.ListConfigFiles()
 		views := a.runtime.Views(doc)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"version":            version.Current,
-			"username":           username,
-			"needsPasswordSetup": a.auth.NeedsPasswordSetup(),
-			"activeConfigFile":   activeFile,
-			"configFiles":        files,
-			"config":             sanitizeDocForBrowser(doc),
-			"runtime":            views,
-			"core":               LocateBinaries(a.dataDir),
-			"updateProxy":        a.updater.ProxyURL(),
-			"systemProxy":        a.updater.DetectedSystemProxy(),
-			"hdAssets":           a.assets.Status(),
-			"panel":              a.panel.Status(),
+			"version":             version.Current,
+			"username":            username,
+			"needsPasswordSetup":  a.auth.NeedsPasswordSetup(),
+			"activeConfigFile":    activeFile,
+			"activeConfigMissing": a.store.ActiveConfigMissing(),
+			"activeConfigCorrupt": a.store.ActiveConfigCorruptFile(),
+			"configFiles":         files,
+			"config":              sanitizeDocForBrowser(doc),
+			"runtime":             views,
+			"core":                LocateBinaries(a.dataDir),
+			"updateProxy":         a.updater.ProxyURL(),
+			"systemProxy":         a.updater.DetectedSystemProxy(),
+			"hdAssets":            a.assets.Status(),
+			"panel":               a.panel.Status(),
 		})
 
+	case "/api/logout":
+		if !a.requireWrite(w, r) {
+			return
+		}
+		_ = a.auth.Logout(r)
+		clearSessionCookie(w)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+
 	case "/api/account":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -292,8 +490,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 			writeJSON(w, http.StatusOK, a.panel.Status())
 			return
 		}
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -319,8 +516,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 	// ==================== Bidirectional Live TOML Preview & Parse ====================
 
 	case "/api/toml/parse":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -361,6 +557,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 
 	// ==================== Section 1: Server (frps) & Connection Dashboard ====================
 	case "/api/servers/save":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var srv ServerProfile
 		if err := readJSONBody(r, &srv); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -418,6 +617,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": saved.ID})
 
 	case "/api/servers/save-toml":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID   string `json:"id"`
 			TOML string `json:"toml"`
@@ -460,6 +662,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "server": saved, "toml": rendered.TOML})
 
 	case "/api/servers/duplicate":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -498,6 +703,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": newID})
 
 	case "/api/servers/delete":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -525,6 +733,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "/api/servers/control":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID     string `json:"id"`
 			Action string `json:"action"` // start, stop, restart
@@ -562,6 +773,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "/api/servers/conn-policy":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ServerID       string `json:"serverId"`
 			ProxyName      string `json:"proxyName"`
@@ -631,6 +845,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 
 	// ==================== Section 2: Client (frpc) & Tunnels ====================
 	case "/api/clients/save":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var cli ClientProfile
 		if err := readJSONBody(r, &cli); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -703,6 +920,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": saved.ID})
 
 	case "/api/clients/save-toml":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID   string `json:"id"`
 			TOML string `json:"toml"`
@@ -746,6 +966,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "client": sanitized, "toml": rendered.TOML})
 
 	case "/api/clients/duplicate":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -784,6 +1007,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": newID})
 
 	case "/api/clients/delete":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -811,6 +1037,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "/api/clients/control":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			ID     string `json:"id"`
 			Action string `json:"action"` // start, stop, restart, reload
@@ -857,7 +1086,8 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		}
 		serverID := strings.TrimSpace(r.URL.Query().Get("serverId"))
 		clientID := strings.TrimSpace(r.URL.Query().Get("clientId"))
-		snap, err := a.runtime.FetchRemoteClient(r.Context(), serverID, clientID)
+		runID := strings.TrimSpace(r.URL.Query().Get("runId"))
+		snap, err := a.runtime.FetchRemoteClient(r.Context(), serverID, clientID, remoteRunIDArgs(runID)...)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -865,13 +1095,13 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, snap)
 
 	case "/api/remote/client/save":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
 			ServerID            string        `json:"serverId"`
 			ClientID            string        `json:"clientId"`
+			RunID               string        `json:"runId"`
 			Profile             ClientProfile `json:"profile"`
 			AllowUpstreamChange bool          `json:"allowUpstreamChange"`
 		}
@@ -879,7 +1109,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		saved, tomlOut, err := a.runtime.SaveRemoteClient(r.Context(), req.ServerID, req.ClientID, req.Profile, req.AllowUpstreamChange)
+		saved, tomlOut, err := a.runtime.SaveRemoteClient(r.Context(), req.ServerID, req.ClientID, req.Profile, req.AllowUpstreamChange, remoteRunIDArgs(req.RunID)...)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -888,13 +1118,13 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": saved, "toml": tomlOut})
 
 	case "/api/remote/client/save-toml":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
 			ServerID            string `json:"serverId"`
 			ClientID            string `json:"clientId"`
+			RunID               string `json:"runId"`
 			TOML                string `json:"toml"`
 			AllowUpstreamChange bool   `json:"allowUpstreamChange"`
 		}
@@ -902,7 +1132,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		saved, tomlOut, err := a.runtime.SaveRemoteClientTOML(r.Context(), req.ServerID, req.ClientID, req.TOML, req.AllowUpstreamChange)
+		saved, tomlOut, err := a.runtime.SaveRemoteClientTOML(r.Context(), req.ServerID, req.ClientID, req.TOML, req.AllowUpstreamChange, remoteRunIDArgs(req.RunID)...)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -911,19 +1141,19 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "profile": saved, "toml": tomlOut})
 
 	case "/api/remote/client/reload":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
 			ServerID string `json:"serverId"`
 			ClientID string `json:"clientId"`
+			RunID    string `json:"runId"`
 		}
 		if err := readJSONBody(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := a.runtime.ReloadRemoteClient(r.Context(), req.ServerID, req.ClientID); err != nil {
+		if err := a.runtime.ReloadRemoteClient(r.Context(), req.ServerID, req.ClientID, remoteRunIDArgs(req.RunID)...); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -931,8 +1161,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "/api/remote/p2p-pair":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req P2PPairRequest
@@ -950,6 +1179,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 
 	// ==================== Section 3: App Control (Software-Internal Configs, Logs, Update) ====================
 	case "/api/configs/select":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			FileName    string `json:"fileName"`
 			DisplayName string `json:"displayName"`
@@ -969,17 +1201,25 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": sanitizeDocForBrowser(doc)})
 
 	case "/api/configs/import-json":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
-			FileName string          `json:"fileName"`
-			Content  json.RawMessage `json:"content"`
-			Activate bool            `json:"activate"`
+			FileName  string          `json:"fileName"`
+			Content   json.RawMessage `json:"content"`
+			Activate  bool            `json:"activate"`
+			Overwrite bool            `json:"overwrite"`
 		}
 		if err := readJSONBody(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		savedFile, err := a.store.ImportConfigDocument(req.FileName, req.Content, req.Activate)
+		savedFile, err := a.store.ImportConfigDocument(req.FileName, req.Content, req.Activate, req.Overwrite)
 		if err != nil {
+			if errors.Is(err, ErrConfigExists) {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -999,6 +1239,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		_ = enc.Encode(sanitizeDocForBrowser(doc))
 
 	case "/api/configs/delete":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			FileName string `json:"fileName"`
 		}
@@ -1014,6 +1257,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "/api/configs/import-toml":
+		if !a.requireWrite(w, r) {
+			return
+		}
 		var req struct {
 			Name string `json:"name"`
 			Kind string `json:"kind"` // "frps", "frpc", or "" (auto-detect)
@@ -1095,8 +1341,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		}
 
 	case "/api/update/settings":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -1117,6 +1362,9 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 	case "/api/update/check":
 		var proxyOverride *string
 		if r.Method == http.MethodPost {
+			if !a.requireWrite(w, r) {
+				return
+			}
 			var req struct {
 				ProxyURL *string `json:"proxyURL"`
 			}
@@ -1137,8 +1385,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, res)
 
 	case "/api/update/apply-frp":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -1148,7 +1395,10 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		coreInfo, restarted, err := a.updater.ApplyFRPUpdate(r.Context(), req.ProxyURL)
+		// FRP 核心包下载同样与页面生命周期解耦，避免关页面/刷新中断升级（#37）。
+		upgradeCtx, cancelUpgrade := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
+		defer cancelUpgrade()
+		coreInfo, restarted, err := a.updater.ApplyFRPUpdate(upgradeCtx, req.ProxyURL)
 		if errors.Is(err, errFRPUpToDate) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "upToDate": true, "core": coreInfo, "restarted": 0})
 			return
@@ -1165,8 +1415,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		})
 
 	case "/api/update/apply-app":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -1177,7 +1426,10 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 			return
 		}
 		lsSpec, oArgs := a.getRuntimeMeta()
-		targetVer, err := a.updater.ApplyAppUpdate(r.Context(), req.ProxyURL, lsSpec, oArgs)
+		// 升级包下载不应随页面关闭/刷新而中断：脱离请求取消信号，只保留 30 分钟上限（#37）。
+		upgradeCtx, cancelUpgrade := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Minute)
+		defer cancelUpgrade()
+		targetVer, err := a.updater.ApplyAppUpdate(upgradeCtx, req.ProxyURL, lsSpec, oArgs)
 		if errors.Is(err, errAppUpToDate) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "upToDate": true, "restarting": false, "targetVersion": targetVer})
 			return
@@ -1201,8 +1453,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, a.assets.Status())
 
 	case "/api/assets/hd/pull":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -1223,8 +1474,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, st)
 
 	case "/api/assets/hd/cancel":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		st := a.assets.CancelPull()
@@ -1232,8 +1482,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, st)
 
 	case "/api/assets/hd/mode":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		var req struct {
@@ -1252,8 +1501,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, st)
 
 	case "/api/assets/hd/purge":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		st, err := a.assets.Purge()
@@ -1265,8 +1513,7 @@ func (a *App) handleAPI(w http.ResponseWriter, r *http.Request, username string)
 		writeJSON(w, http.StatusOK, st)
 
 	case "/api/quit":
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		if !a.requireWrite(w, r) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -1305,13 +1552,42 @@ func clearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
-// sameOriginRequest blocks Cross-Site Request Forgery even when Origin is stripped by no-referrer policies or HTML forms (A02).
-func sameOriginRequest(r *http.Request) bool {
-	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs == "cross-site" {
+// remoteRunIDArgs converts an optional runId into RuntimeSupervisor's variadic routing argument.
+// 为空表示不指定实例（保持旧行为：同 clientID 多实例时后端返回明确的 400，而不是随机投递）。
+func remoteRunIDArgs(runID string) []string {
+	if id := strings.TrimSpace(runID); id != "" {
+		return []string{id}
+	}
+	return nil
+}
+
+// requireWrite enforces the write-API contract: POST only, plus same-origin unless the loopback CLI token is used.
+func (a *App) requireWrite(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return false
 	}
+	if a.auth.VerifyLocalToken(r) {
+		return true
+	}
+	if !sameOriginRequest(r) {
+		writeError(w, http.StatusForbidden, "跨站请求已被拦截")
+		return false
+	}
+	return true
+}
+
+// sameOriginRequest blocks Cross-Site Request Forgery even when Origin is stripped by no-referrer policies or HTML forms (A02).
+func sameOriginRequest(r *http.Request) bool {
 	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	// 表单/纯文本请求永远不接受：跨站表单正是最经典的 CSRF 载体。
 	if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") || strings.HasPrefix(ct, "text/plain") {
+		return false
+	}
+	// 现代浏览器必带 Sec-Fetch-Site：只放行同源与用户直接发起（地址栏/书签）的请求。
+	sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
+	if sfs != "" && sfs != "same-origin" && sfs != "none" {
 		return false
 	}
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
@@ -1331,10 +1607,11 @@ func sameOriginRequest(r *http.Request) bool {
 		}
 		return true
 	}
-	if r.Header.Get("X-Kurumi-Requested-With") != "" || strings.HasPrefix(ct, "application/json") || r.ContentLength == 0 {
+	if sfs == "same-origin" || sfs == "none" {
 		return true
 	}
-	return false
+	// 无浏览器指纹时才回退到显式 JSON 判定；不再把「ContentLength == 0」当同源证据（跨站表单可发空体）。
+	return r.Header.Get("X-Kurumi-Requested-With") != "" || strings.HasPrefix(ct, "application/json")
 }
 
 func readJSONBody(r *http.Request, dst any) error {

@@ -46,17 +46,21 @@
 
 ## 视觉与布局设计
 
-界面布局致敬清爽的画廊与编辑部排版风格：
-- **HOME 全屏轮播主舞台**：11 张 `16:9` 横版时崎狂三场景插画无缝渐变轮播，左下胶囊切换与胶片抽屉，右下快捷工作区直达。
-- **结构化双栏工作台与原画资源库**：细网格浅底搭配羽化横幅、左侧常驻目录树、右侧 `3:4` 白边编号立绘卡片与手风琴参数面板；二进制内嵌轻量 WebP 画廊，同时在仓库 `assets/material/webui_v094/` 独立归档全部 35 张原画质大图与 `manifest.json` 校验清单（不增加编译二进制体积，支持后续扩展在线原画资源包升级）。
+界面采用瓷白 / 青蓝的三栏工作台：
+- **总览**：顶部轮播舞台（首屏 `s_27`，可换图），下方运行指标、快捷操作与实例速览。
+- **三栏结构**：左侧常驻实例目录（服务端 / 客户端混排、可搜索），中间是当前视图，右侧是所选实例的参数与日志摘要；窄屏下目录折叠为横向条，移动端改用抽屉导航。
+- **前端模块**：`web/js/` 下 `core.js` 负责状态/API/路由/表单引擎，`frps.js` / `frpc.js` / `topology.js` / `system.js` 各自负责一个面板；二进制内嵌轻量 WebP 素材，`assets/material/` 另外归档两套原画包（`sunburst_dal` 39 张、`webui_v094` 35 张）供按需拉取。
 - **严密登录保护**：首次运行默认管理员账号为 `admin`（初始密码为空），未通过身份认证前不暴露任何面板控件与实例接口。
+
+> 初始空密码是刻意的开箱即用设计：安装后请立刻在「面板端口与账户安全」里设置密码，不要把尚未设置密码的面板直接暴露到公网。
 
 ## 快速安装与启动
 
 前往 [**GitHub Releases**](https://github.com/Presikid/KurumiFrp/releases) 下载对应系统的原生安装包（所有发行包均已内置官方 `frps` 与 `frpc` 二进制文件，开箱即用）：
 
 ### Windows 桌面与服务器 (`amd64` / `arm64`)
-下载并运行 **`KurumiFRP-0.9.4-Setup.exe`**：
+下载并运行 **`KurumiFRP-0.10.0-Setup.exe`**：
+- 支持 Windows 10（x64 / arm64）、Windows 11 与 Windows Server 2016 及以上；二进制由 Go 1.23 构建，**不再支持 Windows 7 SP1 / 8.1**。
 - 支持自定义任意安装目录，双击桌面快捷方式自动在默认浏览器打开本地控制台。
 - 支持静默命令行参数：
   ```powershell
@@ -66,12 +70,23 @@
 ### Linux 系统服务与便携包 (`deb` / `rpm` / `tar.gz`)
 ```bash
 # Debian / Ubuntu 安装并启动 systemd 服务
-sudo apt install ./kurumifrp_0.9.4_amd64.deb
+sudo apt install ./kurumifrp_0.10.0_amd64.deb
 sudo systemctl enable --now kurumifrp
 
 # 查看初始监听地址或本地维护令牌
 sudo kurumifrp -paths
 ```
+
+**卸载与数据保留（v0.10.0 起统一语义）**：`apt remove` 与 `dnf remove` 行为一致——只停服务并禁用 unit，**保留 `/opt/kurumifrp/data` 里的配置、密钥与热更新过的核心**。
+彻底清理请显式执行：`sudo kurumifrp -native-maintenance purge -install-dir /opt/kurumifrp`；Debian 侧也可用 `sudo apt purge kurumifrp`。
+
+### Docker / 容器 (`docker compose`)
+```bash
+# 容器内以 UID 10001 运行，挂载前先把宿主目录交给它
+sudo mkdir -p ./data && sudo chown -R 10001:10001 ./data
+docker compose up -d --build
+```
+需要监听 1024 以下端口时，在 `compose.yaml` 里显式加 `cap_add: [NET_BIND_SERVICE]`（镜像默认非 root，不再依赖容器 root 权限）。
 
 ### 从源码构建
 需要 Go `1.23+` 环境：

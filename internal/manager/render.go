@@ -31,7 +31,7 @@ type ServerRuntimeInjections struct {
 	AdminUser      string
 	AdminPass      string
 	KurumiCallback string // e.g. "127.0.0.1:9000"
-	PluginPath     string // e.g. "/internal/frps-plugin/srv-xxx?token=..."
+	PluginPath     string // e.g. "/internal/frps-plugin/<srvID>/<randomSecret>"（REST 路径段，不再用查询串）
 }
 
 // ClientRuntimeInjections carries internal loopback Admin API & Remote-Control tunnel parameters injected when launching official frpc.
@@ -71,6 +71,11 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 			return tomlQuote("")
 		}
 		secrets = append(secrets, val)
+		// 值已是官方 Go 模板（如 auth.token = "{{ .Envs.TOKEN }}"）时必须原样交给 frp 单次渲染：
+		// 再包一层会变成字面量 "{{ .Envs.KURUMI_* }}"，导致 frps 认证静默失败。
+		if strings.Contains(val, "{{") {
+			return tomlQuote(val)
+		}
 		if inj.Preview {
 			if inj.MaskSecrets {
 				return tomlQuote("********")
@@ -250,13 +255,24 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 		fmt.Fprintf(&b, "webServer.password = %s\n", addSecret("KURUMI_ADMIN_PASS", inj.AdminPass))
 	}
 
-	if extra := strings.TrimSpace(srv.ExtraTOML); extra != "" {
+	extraTOML := strings.TrimSpace(srv.ExtraTOML)
+	// ExtraTOML 里的内联 `httpPlugins = [...]` 无法与受管 [[httpPlugins]] 表数组共存（同名键重复会让 frps 拒绝启动）。
+	// 这里先把它解析成插件条目并从 ExtraTOML 摘除，随后统一按 [[httpPlugins]] 输出，第三方插件与内置看板插件因此可以共存。
+	inlinePlugins, extraTOML, inlineExtracted := extractInlineHTTPPlugins(extraTOML)
+	if extraTOML != "" {
 		b.WriteString("\n# Custom full-parameter TOML\n")
-		b.WriteString(extra)
+		b.WriteString(extraTOML)
 		b.WriteString("\n")
 	}
+	managedPlugins := srv.HTTPPlugins
+	if inlineExtracted && len(inlinePlugins) > 0 {
+		managedPlugins = append(append([]HTTPPluginSpec{}, srv.HTTPPlugins...), inlinePlugins...)
+	}
+	inlineLeft := extraTOMLHasInlineHTTPPlugins(extraTOML)
 
-	if ranges := parseAllowPortsSpec(srv.AllowPorts); len(ranges) > 0 {
+	// ExtraTOML 已自带 allowPorts 定义时不再输出 [[allowPorts]]：内联表数组与 [[allowPorts]] 混用
+	// 属于重复键，会让 frps 直接拒绝启动（参考 featureGates 的同类保护）。
+	if ranges := parseAllowPortsSpec(srv.AllowPorts); len(ranges) > 0 && !extraTOMLDeclares(extraTOML, "allowPorts") {
 		b.WriteString("\n")
 		for _, rg := range ranges {
 			b.WriteString("[[allowPorts]]\n")
@@ -268,26 +284,30 @@ func RenderServerTOML(srv ServerProfile, inj ServerRuntimeInjections) RenderedCo
 		}
 	}
 
-	for _, hp := range srv.HTTPPlugins {
-		if strings.TrimSpace(hp.Name) == "" || strings.TrimSpace(hp.Addr) == "" {
-			continue
-		}
-		if strings.TrimSpace(hp.Name) == "kurumi-dashboard-guard" {
-			continue
-		}
-		b.WriteString("\n[[httpPlugins]]\n")
-		fmt.Fprintf(&b, "name = %s\n", tomlQuote(strings.TrimSpace(hp.Name)))
-		fmt.Fprintf(&b, "addr = %s\n", tomlQuote(strings.TrimSpace(hp.Addr)))
-		fmt.Fprintf(&b, "path = %s\n", tomlQuote(nonEmptyStr(hp.Path, "/handler")))
-		if ops := cleanStringSlice(hp.Ops); len(ops) > 0 {
-			fmt.Fprintf(&b, "ops = %s\n", tomlStringArray(ops))
-		}
-		if hp.TLSVerify {
-			b.WriteString("tlsVerify = true\n")
+	if !inlineLeft {
+		for _, hp := range managedPlugins {
+			if strings.TrimSpace(hp.Name) == "" || strings.TrimSpace(hp.Addr) == "" {
+				continue
+			}
+			if strings.TrimSpace(hp.Name) == "kurumi-dashboard-guard" {
+				continue
+			}
+			b.WriteString("\n[[httpPlugins]]\n")
+			fmt.Fprintf(&b, "name = %s\n", tomlQuote(strings.TrimSpace(hp.Name)))
+			fmt.Fprintf(&b, "addr = %s\n", tomlQuote(strings.TrimSpace(hp.Addr)))
+			fmt.Fprintf(&b, "path = %s\n", tomlQuote(nonEmptyStr(hp.Path, "/handler")))
+			if ops := cleanStringSlice(hp.Ops); len(ops) > 0 {
+				fmt.Fprintf(&b, "ops = %s\n", tomlStringArray(ops))
+			}
+			if hp.TLSVerify {
+				b.WriteString("tlsVerify = true\n")
+			}
 		}
 	}
 
-	if !inj.Preview && inj.KurumiCallback != "" && inj.PluginPath != "" {
+	// 内联写法（无法安全共存）才跳过内置看板插件；[[httpPlugins]] 表数组可多插件共存，必须继续注入，
+	// 否则用户加第三方插件后连接看板与远控会静默失效。
+	if !inj.Preview && inj.KurumiCallback != "" && inj.PluginPath != "" && !inlineLeft {
 		b.WriteString("\n# KurumiFrp Connection Dashboard & Remote Instance Link plugin\n")
 		b.WriteString("[[httpPlugins]]\n")
 		b.WriteString("name = \"kurumi-dashboard-guard\"\n")
@@ -311,6 +331,10 @@ func RenderClientTOML(cli ClientProfile, inj ClientRuntimeInjections) RenderedCo
 			return tomlQuote("")
 		}
 		secrets = append(secrets, val)
+		// 同服务端：官方模板值不再走 KURUMI_* 环境变量间接注入，避免模板被二次包装。
+		if strings.Contains(val, "{{") {
+			return tomlQuote(val)
+		}
 		if inj.Preview {
 			if inj.MaskSecrets {
 				return tomlQuote("********")
@@ -939,17 +963,23 @@ func ParseTOMLAsProfile(name, kind, raw string) (*ServerProfile, *ClientProfile,
 
 	isServer := kind == "frps" || (kind == "" && (strings.Contains(normalized, "bindPort") || strings.Contains(normalized, "vhostHTTPPort")) && !strings.Contains(normalized, "serverAddr"))
 	if isServer {
-		srv := parseServerTOMLLines(name, lines)
+		srv, err := parseServerTOMLLines(name, lines)
+		if err != nil {
+			return nil, nil, err
+		}
 		if _, err := ValidateAllowPortsSpec(srv.AllowPorts); err != nil {
 			return nil, nil, err
 		}
 		return srv, nil, nil
 	}
-	cli := parseClientTOMLLines(name, lines)
+	cli, err := parseClientTOMLLines(name, lines)
+	if err != nil {
+		return nil, nil, err
+	}
 	return nil, cli, nil
 }
 
-func parseServerTOMLLines(name string, lines []string) *ServerProfile {
+func parseServerTOMLLines(name string, lines []string) (*ServerProfile, error) {
 	srv := &ServerProfile{
 		ID:           newShortID("srv"),
 		Name:         nonEmptyStr(name, "导入转发端配置"),
@@ -958,7 +988,7 @@ func parseServerTOMLLines(name string, lines []string) *ServerProfile {
 		ConnPolicies: make(map[string]ConnPolicy),
 	}
 
-	var extra []string
+	var dottedExtra, extra []string
 	var allowSpecs []string
 	var curAllowSingle, curAllowStart, curAllowEnd int
 	inAllowPort := false
@@ -1030,13 +1060,19 @@ func parseServerTOMLLines(name string, lines []string) *ServerProfile {
 		}
 
 		if section == "[[allowPorts]]" {
+			var dst *int
 			switch k {
 			case "single":
-				curAllowSingle, _ = strconv.Atoi(v)
+				dst = &curAllowSingle
 			case "start":
-				curAllowStart, _ = strconv.Atoi(v)
+				dst = &curAllowStart
 			case "end":
-				curAllowEnd, _ = strconv.Atoi(v)
+				dst = &curAllowEnd
+			}
+			if dst != nil {
+				if err := setTOMLInt(dst, "allowPorts."+k, v); err != nil {
+					return nil, err
+				}
 			}
 			continue
 		}
@@ -1060,22 +1096,53 @@ func parseServerTOMLLines(name string, lines []string) *ServerProfile {
 			continue
 		}
 
+		// 官方内联表数组写法（allowPorts = [{ start = 2000, end = 3000 }, { single = 4000 }]）。
+		// 不解析会让 UI 端口白名单显示为空；用户按 UI 补填后渲染出重复键，frps 直接起不来。
+		if section == "" {
+			switch k {
+			case "allowPorts":
+				specs, err := parseAllowPortsInlineArray(v)
+				if err != nil {
+					return nil, err
+				}
+				allowSpecs = append(allowSpecs, specs...)
+				continue
+			case "httpPlugins":
+				plugins, err := parseHTTPPluginsInlineArray(v)
+				if err != nil {
+					return nil, err
+				}
+				srv.HTTPPlugins = append(srv.HTTPPlugins, plugins...)
+				continue
+			}
+		}
+
 		fullKey := k
 		if section != "" {
 			fullKey = section + "." + k
 		}
-		if applyServerKeyValue(srv, fullKey, v) {
+		matched, err := applyServerKeyValue(srv, fullKey, v)
+		if err != nil {
+			return nil, err
+		}
+		if matched {
 			continue
 		}
-		extra = append(extra, line)
+		if section != "" && isKnownServerSection(section) {
+			// 已知段内的未知键必须保留段前缀：否则 [log] 里的 to = "./frps.log" 会掉到根层变成
+			// to = "./frps.log"，文件日志静默失效且严格模式拒启动（对照客户端解析器的正确做法）。
+			dottedExtra = append(dottedExtra, fullKey+" = "+v)
+		} else {
+			extra = append(extra, line)
+		}
 	}
 	flushAllow()
 	flushPlugin()
 	if len(allowSpecs) > 0 {
 		srv.AllowPorts = strings.Join(allowSpecs, ",")
 	}
-	srv.ExtraTOML = strings.TrimSpace(strings.Join(extra, "\n"))
-	return srv
+	srv.ExtraTOML = strings.TrimSpace(strings.Join(append(dottedExtra, extra...), "\n"))
+	return srv, nil
 }
 
 func isKnownServerSection(sec string) bool {
@@ -1088,26 +1155,26 @@ func isKnownServerSection(sec string) bool {
 	return false
 }
 
-func applyServerKeyValue(srv *ServerProfile, fullKey, v string) bool {
+func applyServerKeyValue(srv *ServerProfile, fullKey, v string) (bool, error) {
 	switch fullKey {
 	case "bindAddr":
 		srv.BindAddr = unquoteTOML(v)
 	case "bindPort":
-		srv.BindPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.BindPort, fullKey, v)
 	case "kcpBindPort":
-		srv.KCPBindPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.KCPBindPort, fullKey, v)
 	case "quicBindPort":
-		srv.QUICBindPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.QUICBindPort, fullKey, v)
 	case "proxyBindAddr":
 		srv.ProxyBindAddr = unquoteTOML(v)
 	case "vhostHTTPPort":
-		srv.VhostHTTPPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.VhostHTTPPort, fullKey, v)
 	case "vhostHTTPSPort":
-		srv.VhostHTTPSPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.VhostHTTPSPort, fullKey, v)
 	case "vhostHTTPTimeout":
-		srv.VhostHTTPTimeout, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.VhostHTTPTimeout, fullKey, v)
 	case "tcpmuxHTTPConnectPort":
-		srv.TCPMuxHTTPConnectPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.TCPMuxHTTPConnectPort, fullKey, v)
 	case "tcpmuxPassthrough":
 		srv.TCPMuxPassthrough = v == "true"
 	case "subDomainHost":
@@ -1115,39 +1182,39 @@ func applyServerKeyValue(srv *ServerProfile, fullKey, v string) bool {
 	case "custom404Page":
 		srv.Custom404Page = unquoteTOML(v)
 	case "maxPortsPerClient":
-		srv.MaxPortsPerClient, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.MaxPortsPerClient, fullKey, v)
 	case "userConnTimeout":
-		srv.UserConnTimeout, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.UserConnTimeout, fullKey, v)
 	case "udpPacketSize":
-		srv.UDPPacketSize, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.UDPPacketSize, fullKey, v)
 	case "natholeAnalysisDataReserveHours":
-		srv.NatHoleAnalysisDataReserveHours, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.NatHoleAnalysisDataReserveHours, fullKey, v)
 	case "detailedErrorsToClient":
 		bv := v == "true"
 		srv.DetailedErrorsToClient = &bv
 	case "log.level":
 		srv.LogLevel = unquoteTOML(v)
 	case "log.maxDays":
-		srv.LogMaxDays, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.LogMaxDays, fullKey, v)
 	case "log.disablePrintColor":
 		srv.DisablePrintColor = v == "true"
 	case "transport.maxPoolCount":
-		srv.MaxPoolCount, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.MaxPoolCount, fullKey, v)
 	case "transport.tcpMux":
 		bv := v == "true"
 		srv.TCPMux = &bv
 	case "transport.tcpMuxKeepaliveInterval":
-		srv.TCPMuxKeepaliveInterval, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.TCPMuxKeepaliveInterval, fullKey, v)
 	case "transport.tcpKeepalive":
-		srv.TCPKeepalive, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.TCPKeepalive, fullKey, v)
 	case "transport.heartbeatTimeout":
-		srv.HeartbeatTimeout, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&srv.HeartbeatTimeout, fullKey, v)
 	case "transport.quic.keepalivePeriod":
-		srv.QUICKeepalivePeriod, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.QUICKeepalivePeriod, fullKey, v)
 	case "transport.quic.maxIdleTimeout":
-		srv.QUICMaxIdleTimeout, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.QUICMaxIdleTimeout, fullKey, v)
 	case "transport.quic.maxIncomingStreams":
-		srv.QUICMaxIncomingStreams, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.QUICMaxIncomingStreams, fullKey, v)
 	case "transport.tls.force":
 		srv.TLSForce = v == "true"
 	case "transport.tls.certFile":
@@ -1157,7 +1224,7 @@ func applyServerKeyValue(srv *ServerProfile, fullKey, v string) bool {
 	case "transport.tls.trustedCaFile":
 		srv.TLSTrustedCaFile = unquoteTOML(v)
 	case "sshTunnelGateway.bindPort":
-		srv.SSHGatewayBindPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&srv.SSHGatewayBindPort, fullKey, v)
 	case "sshTunnelGateway.privateKeyFile":
 		srv.SSHPrivateKeyFile = unquoteTOML(v)
 	case "sshTunnelGateway.autoGenPrivateKeyPath":
@@ -1185,12 +1252,12 @@ func applyServerKeyValue(srv *ServerProfile, fullKey, v string) bool {
 	case "webServer.addr", "webServer.port", "webServer.user", "webServer.password":
 		// Managed internally by KurumiFrp loopback dashboard
 	default:
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
-func parseClientTOMLLines(name string, lines []string) *ClientProfile {
+func parseClientTOMLLines(name string, lines []string) (*ClientProfile, error) {
 	cli := &ClientProfile{
 		ID:         newShortID("cli"),
 		Name:       nonEmptyStr(name, "导入客户端配置"),
@@ -1279,7 +1346,14 @@ func parseClientTOMLLines(name string, lines []string) *ClientProfile {
 					case "localIP":
 						rt.LocalIP = unquoteTOML(iv)
 					default:
-						applyTunnelKeyValue(&rt, ik, iv)
+						// range 块里的端口等数值是 {{ $v.First }} 之类的模板，渲染期由本程序重新生成，
+						// 导入时不做整数解析（否则我们导出的配置自身都无法再导入）。
+						if strings.Contains(iv, "{{") {
+							continue
+						}
+						if _, err := applyTunnelKeyValue(&rt, ik, iv); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}
@@ -1350,7 +1424,11 @@ func parseClientTOMLLines(name string, lines []string) *ClientProfile {
 			if tunSubSection != "" {
 				fullKey = tunSubSection + "." + k
 			}
-			if applyTunnelKeyValue(curTun, fullKey, v) {
+			matched, err := applyTunnelKeyValue(curTun, fullKey, v)
+			if err != nil {
+				return nil, err
+			}
+			if matched {
 				continue
 			}
 			if tunSubSection != "" {
@@ -1365,7 +1443,11 @@ func parseClientTOMLLines(name string, lines []string) *ClientProfile {
 		if section != "" && !strings.HasPrefix(section, "[[") {
 			fullGlobalKey = section + "." + k
 		}
-		if applyClientGlobalKeyValue(cli, fullGlobalKey, v) {
+		matched, err := applyClientGlobalKeyValue(cli, fullGlobalKey, v)
+		if err != nil {
+			return nil, err
+		}
+		if matched {
 			continue
 		}
 		if section != "" && isKnownClientSection(section) {
@@ -1376,7 +1458,7 @@ func parseClientTOMLLines(name string, lines []string) *ClientProfile {
 	}
 	flushTun()
 	cli.ExtraTOML = strings.TrimSpace(strings.Join(append(dottedExtra, globalExtra...), "\n"))
-	return cli
+	return cli, nil
 }
 
 func isKnownClientSection(sec string) bool {
@@ -1389,21 +1471,21 @@ func isKnownClientSection(sec string) bool {
 	return strings.HasPrefix(sec, "auth.oidc.additionalEndpointParams")
 }
 
-func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) bool {
+func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) (bool, error) {
 	if strings.HasPrefix(fullKey, "metadatas.") {
 		mk := unquoteTOML(strings.TrimPrefix(fullKey, "metadatas."))
 		if strings.HasPrefix(mk, "kurumi_") {
-			return true
+			return true, nil
 		}
 		if mk == "client_id" {
 			cli.ClientID = unquoteTOML(v)
-			return true
+			return true, nil
 		}
 		if cli.Metadatas == nil {
 			cli.Metadatas = make(map[string]string)
 		}
 		cli.Metadatas[mk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	if strings.HasPrefix(fullKey, "auth.oidc.additionalEndpointParams.") {
 		pk := unquoteTOML(strings.TrimPrefix(fullKey, "auth.oidc.additionalEndpointParams."))
@@ -1411,13 +1493,13 @@ func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) bool {
 			cli.OIDCAdditionalParams = make(map[string]string)
 		}
 		cli.OIDCAdditionalParams[pk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	switch fullKey {
 	case "serverAddr":
 		cli.ServerAddr = unquoteTOML(v)
 	case "serverPort":
-		cli.ServerPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.ServerPort, fullKey, v)
 	case "user":
 		cli.User = unquoteTOML(v)
 	case "loginFailExit":
@@ -1431,23 +1513,23 @@ func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) bool {
 	case "natHoleStunServer":
 		cli.NatHoleSTUNServer = unquoteTOML(v)
 	case "udpPacketSize":
-		cli.UDPPacketSize, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.UDPPacketSize, fullKey, v)
 	case "virtualNet.address":
 		cli.VirtualNetAddr = unquoteTOML(v)
 	case "log.level":
 		cli.LogLevel = unquoteTOML(v)
 	case "log.maxDays":
-		cli.LogMaxDays, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.LogMaxDays, fullKey, v)
 	case "log.disablePrintColor":
 		cli.DisablePrintColor = v == "true"
 	case "transport.protocol":
 		cli.Protocol = unquoteTOML(v)
 	case "transport.poolCount":
-		cli.PoolCount, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.PoolCount, fullKey, v)
 	case "transport.dialServerTimeout":
-		cli.DialServerTimeout, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.DialServerTimeout, fullKey, v)
 	case "transport.dialServerKeepAlive":
-		cli.DialServerKeepAlive, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.DialServerKeepAlive, fullKey, v)
 	case "transport.connectServerLocalIP", "connectServerLocalIP":
 		cli.ConnectServerLocalIP = unquoteTOML(v)
 	case "transport.proxyURL", "proxyURL":
@@ -1456,17 +1538,17 @@ func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) bool {
 		bv := v == "true"
 		cli.TCPMux = &bv
 	case "transport.tcpMuxKeepaliveInterval":
-		cli.TCPMuxKeepaliveInterval, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.TCPMuxKeepaliveInterval, fullKey, v)
 	case "transport.heartbeatInterval":
-		cli.HeartbeatInterval, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.HeartbeatInterval, fullKey, v)
 	case "transport.heartbeatTimeout":
-		cli.HeartbeatTimeout, _ = strconv.ParseInt(v, 10, 64)
+		return true, setTOMLInt64(&cli.HeartbeatTimeout, fullKey, v)
 	case "transport.quic.keepalivePeriod":
-		cli.QUICKeepalivePeriod, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.QUICKeepalivePeriod, fullKey, v)
 	case "transport.quic.maxIdleTimeout":
-		cli.QUICMaxIdleTimeout, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.QUICMaxIdleTimeout, fullKey, v)
 	case "transport.quic.maxIncomingStreams":
-		cli.QUICMaxIncomingStreams, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&cli.QUICMaxIncomingStreams, fullKey, v)
 	case "transport.tls.enable":
 		cli.TLSEnable = v == "true"
 	case "transport.tls.disableCustomTLSFirstByte":
@@ -1500,19 +1582,19 @@ func applyClientGlobalKeyValue(cli *ClientProfile, fullKey, v string) bool {
 		cli.OIDCTokenEndpointURL = unquoteTOML(v)
 	case "webServer.addr", "webServer.port", "webServer.user", "webServer.password":
 	default:
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
-func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
+func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) (bool, error) {
 	if strings.HasPrefix(fullKey, "metadatas.") {
 		mk := unquoteTOML(strings.TrimPrefix(fullKey, "metadatas."))
 		if tun.Metadatas == nil {
 			tun.Metadatas = make(map[string]string)
 		}
 		tun.Metadatas[mk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	if strings.HasPrefix(fullKey, "annotations.") {
 		ak := unquoteTOML(strings.TrimPrefix(fullKey, "annotations."))
@@ -1520,7 +1602,7 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 			tun.Annotations = make(map[string]string)
 		}
 		tun.Annotations[ak] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	if strings.HasPrefix(fullKey, "requestHeaders.set.") {
 		hk := unquoteTOML(strings.TrimPrefix(fullKey, "requestHeaders.set."))
@@ -1528,7 +1610,7 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 			tun.RequestHeaders = make(map[string]string)
 		}
 		tun.RequestHeaders[hk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	if strings.HasPrefix(fullKey, "responseHeaders.set.") {
 		hk := unquoteTOML(strings.TrimPrefix(fullKey, "responseHeaders.set."))
@@ -1536,7 +1618,7 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 			tun.ResponseHeaders = make(map[string]string)
 		}
 		tun.ResponseHeaders[hk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 	if strings.HasPrefix(fullKey, "plugin.requestHeaders.set.") {
 		hk := unquoteTOML(strings.TrimPrefix(fullKey, "plugin.requestHeaders.set."))
@@ -1544,7 +1626,7 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 			tun.PluginHeaders = make(map[string]string)
 		}
 		tun.PluginHeaders[hk] = unquoteTOML(v)
-		return true
+		return true, nil
 	}
 
 	switch fullKey {
@@ -1557,9 +1639,9 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 	case "localIP", "bindAddr":
 		tun.LocalIP = unquoteTOML(v)
 	case "localPort", "bindPort":
-		tun.LocalPort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.LocalPort, fullKey, v)
 	case "remotePort":
-		tun.RemotePort, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.RemotePort, fullKey, v)
 	case "customDomains":
 		tun.CustomDomains = parseTOMLStringArray(v)
 	case "subdomain":
@@ -1589,13 +1671,13 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 	case "keepTunnelOpen":
 		tun.KeepTunnelOpen = v == "true"
 	case "maxRetriesAnHour":
-		tun.MaxRetriesAnHour, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.MaxRetriesAnHour, fullKey, v)
 	case "minRetryInterval":
-		tun.MinRetryInterval, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.MinRetryInterval, fullKey, v)
 	case "fallbackTo":
 		tun.FallbackTo = unquoteTOML(v)
 	case "fallbackTimeoutMs":
-		tun.FallbackTimeoutMs, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.FallbackTimeoutMs, fullKey, v)
 	case "transport.useEncryption":
 		tun.UseEncryption = v == "true"
 	case "transport.useCompression":
@@ -1624,11 +1706,11 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 	case "healthCheck.type":
 		tun.HealthCheckType = unquoteTOML(v)
 	case "healthCheck.timeoutSeconds":
-		tun.HealthCheckTimeoutSeconds, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.HealthCheckTimeoutSeconds, fullKey, v)
 	case "healthCheck.maxFailed":
-		tun.HealthCheckMaxFailed, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.HealthCheckMaxFailed, fullKey, v)
 	case "healthCheck.intervalSeconds":
-		tun.HealthCheckIntervalSeconds, _ = strconv.Atoi(v)
+		return true, setTOMLInt(&tun.HealthCheckIntervalSeconds, fullKey, v)
 	case "healthCheck.path":
 		tun.HealthCheckPath = unquoteTOML(v)
 	case "plugin.type":
@@ -1653,9 +1735,9 @@ func applyTunnelKeyValue(tun *TunnelRule, fullKey, v string) bool {
 		bv := v == "true"
 		tun.PluginEnableHTTP2 = &bv
 	default:
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
 func extractRangePairArgs(line string) (string, string) {
@@ -1737,6 +1819,7 @@ func tomlStringArray(items []string) string {
 	return "[" + strings.Join(quoted, ", ") + "]"
 }
 
+// cleanStringSlice trims and drops empty entries so rendered arrays never contain blank values.
 func cleanStringSlice(in []string) []string {
 	var out []string
 	for _, s := range in {
@@ -1745,6 +1828,90 @@ func cleanStringSlice(in []string) []string {
 		}
 	}
 	return out
+}
+
+// extraTOMLHasInlineHTTPPlugins reports whether raw custom TOML still assigns `httpPlugins = ...`
+// inline (i.e. an array literal that could not be extracted). Table form `[[httpPlugins]]` is safe to
+// coexist with managed sections and therefore not reported here.
+func extraTOMLHasInlineHTTPPlugins(raw string) bool {
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(stripTOMLInlineComment(line))
+		if !strings.HasPrefix(t, "httpPlugins") {
+			continue
+		}
+		rest := strings.TrimSpace(t[len("httpPlugins"):])
+		if strings.HasPrefix(rest, "=") {
+			return true
+		}
+	}
+	return false
+}
+
+// extractInlineHTTPPlugins pulls a single-line `httpPlugins = [{ ... }]` declaration out of custom TOML
+// and returns the remaining TOML plus parsed plugin entries. Multi-line arrays are left untouched
+// (fallback: the caller keeps skipping managed plugin sections for that instance).
+func extractInlineHTTPPlugins(raw string) ([]HTTPPluginSpec, string, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, raw, false
+	}
+	lines := strings.Split(raw, "\n")
+	remaining := make([]string, 0, len(lines))
+	var plugins []HTTPPluginSpec
+	removed := false
+	for _, line := range lines {
+		t := strings.TrimSpace(stripTOMLInlineComment(line))
+		if !removed && strings.HasPrefix(t, "httpPlugins") {
+			rest := strings.TrimSpace(t[len("httpPlugins"):])
+			if strings.HasPrefix(rest, "=") {
+				value := strings.TrimSpace(rest[1:])
+				if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+					if specs, err := parseHTTPPluginsInlineArray(value); err == nil {
+						plugins = specs
+						removed = true
+						continue
+					}
+				}
+			}
+		}
+		remaining = append(remaining, line)
+	}
+	return plugins, strings.Join(remaining, "\n"), removed
+}
+
+// extraTOMLDeclares reports whether raw custom TOML already defines a top-level key, in any of the
+// official spellings (`key = ...`, `key.sub = ...`, `[key]`, `[key.sub]`, `[[key]]`). Rendering a
+// managed section on top of such a declaration would duplicate the key and break frps start-up.
+func extraTOMLDeclares(raw, key string) bool {
+	if strings.TrimSpace(raw) == "" || key == "" {
+		return false
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(stripTOMLInlineComment(line))
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "[[") {
+			name := strings.TrimSuffix(strings.TrimSpace(t[2:]), "]]")
+			if name == key || strings.HasPrefix(name, key+".") {
+				return true
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "[") {
+			name := strings.TrimSpace(strings.TrimSuffix(t[1:], "]"))
+			if name == key || strings.HasPrefix(name, key+".") {
+				return true
+			}
+			continue
+		}
+		if strings.HasPrefix(t, key) {
+			rest := strings.TrimSpace(t[len(key):])
+			if strings.HasPrefix(rest, "=") || strings.HasPrefix(rest, ".") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ValidateAllowPortsSpec strictly validates server port whitelists (fail-closed against full-width commas, typos, or reversed ranges).
@@ -1791,103 +1958,74 @@ func parseAllowPortsSpec(spec string) [][2]int {
 	return ranges
 }
 
-// foldMultilineTOMLLines joins multiline bracketed TOML arrays `[ ... ]` while respecting single/double quotes and inline comments.
-func foldMultilineTOMLLines(rawLines []string) ([]string, error) {
-	var out []string
-	var buf strings.Builder
-	bracketDepth := 0
-
-	scanLine := func(s string) (int, byte, error) {
-		var quote byte
-		escaped := false
-		delta := 0
-		for i := 0; i < len(s); i++ {
-			c := s[i]
-			if quote == '"' {
-				if escaped {
-					escaped = false
-					continue
-				}
-				if c == '\\' {
-					escaped = true
-					continue
-				}
-				if c == '"' {
-					quote = 0
-				}
-				continue
-			}
-			if quote == '\'' {
-				if c == '\'' {
-					quote = 0
-				}
-				continue
-			}
-			if c == '#' {
-				break
-			}
-			if c == '"' || c == '\'' {
-				quote = c
-				continue
-			}
-			if c == '[' {
-				delta++
-			} else if c == ']' {
-				delta--
-			}
-		}
-		return delta, quote, nil
+// parseTOMLInt parses a TOML v1 integer literal: optional sign, `_` digit separators, and the
+// 0x / 0o / 0b prefixed forms. Callers must never silently fall back to 0 on failure.
+func parseTOMLInt(s string) (int64, error) {
+	raw := strings.TrimSpace(s)
+	if raw == "" {
+		return 0, errors.New("值为空")
 	}
-
-	for idx, line := range rawLines {
-		rawTrim := strings.TrimSpace(line)
-		if bracketDepth == 0 && (rawTrim == "" || strings.HasPrefix(rawTrim, "#")) {
-			out = append(out, rawTrim)
-			continue
-		}
-		cleaned := stripTOMLInlineComment(line)
-		trimmed := strings.TrimSpace(cleaned)
-		if bracketDepth == 0 {
-			if trimmed == "" || (strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.Contains(trimmed, "=")) {
-				out = append(out, trimmed)
-				continue
-			}
-		}
-		delta, unclosedQuote, _ := scanLine(cleaned)
-		if unclosedQuote != 0 {
-			return nil, fmt.Errorf("TOML 第 %d 行存在未闭合的字符串引号", idx+1)
-		}
-		if bracketDepth > 0 || delta > 0 {
-			if buf.Len() > 0 {
-				buf.WriteByte(' ')
-				buf.WriteString(strings.TrimSpace(cleaned))
-			} else {
-				buf.WriteString(cleaned)
-			}
-			bracketDepth += delta
-			if bracketDepth < 0 {
-				return nil, fmt.Errorf("TOML 第 %d 行存在多余的右方括号 ']'", idx+1)
-			}
-			if bracketDepth == 0 {
-				out = append(out, buf.String())
-				buf.Reset()
-			}
-			continue
-		}
-		out = append(out, line)
+	t := strings.ReplaceAll(raw, "_", "")
+	sign := int64(1)
+	if strings.HasPrefix(t, "+") {
+		t = t[1:]
+	} else if strings.HasPrefix(t, "-") {
+		sign = -1
+		t = t[1:]
 	}
-	if bracketDepth != 0 {
-		return nil, errors.New("TOML 存在未闭合的多行数组 '['")
+	base := 10
+	lower := strings.ToLower(t)
+	switch {
+	case strings.HasPrefix(lower, "0x"):
+		base, t = 16, t[2:]
+	case strings.HasPrefix(lower, "0o"):
+		base, t = 8, t[2:]
+	case strings.HasPrefix(lower, "0b"):
+		base, t = 2, t[2:]
 	}
-	return out, nil
+	if t == "" {
+		return 0, errors.New("缺少数字")
+	}
+	n, err := strconv.ParseInt(t, base, 64)
+	if err != nil {
+		return 0, errors.New("不是合法的 TOML 整数")
+	}
+	return sign * n, nil
 }
 
-func stripTOMLInlineComment(s string) string {
+// setTOMLInt writes a TOML integer into an int field and reports the offending key on failure,
+// so a typo like `bindPort = 8OOO` fails the import instead of silently becoming 0/7000.
+func setTOMLInt(dst *int, key, v string) error {
+	n, err := parseTOMLInt(v)
+	if err != nil {
+		return fmt.Errorf("配置项 %s 的值 %q 不是合法的 TOML 整数", key, strings.TrimSpace(v))
+	}
+	*dst = int(n)
+	return nil
+}
+
+// setTOMLInt64 is the int64 field counterpart of setTOMLInt.
+func setTOMLInt64(dst *int64, key, v string) error {
+	n, err := parseTOMLInt(v)
+	if err != nil {
+		return fmt.Errorf("配置项 %s 的值 %q 不是合法的 TOML 整数", key, strings.TrimSpace(v))
+	}
+	*dst = n
+	return nil
+}
+
+// splitTOMLTopLevel splits s by sep while ignoring separators inside strings, `{}` inline tables
+// and `[]` arrays.
+func splitTOMLTopLevel(s string, sep byte) []string {
+	var out []string
+	var cur strings.Builder
 	var quote byte
 	escaped := false
+	depth := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if quote == '"' {
+			cur.WriteByte(c)
 			if escaped {
 				escaped = false
 				continue
@@ -1902,18 +2040,287 @@ func stripTOMLInlineComment(s string) string {
 			continue
 		}
 		if quote == '\'' {
+			cur.WriteByte(c)
 			if c == '\'' {
 				quote = 0
 			}
 			continue
 		}
-		if c == '"' || c == '\'' {
+		switch c {
+		case '"', '\'':
 			quote = c
+			cur.WriteByte(c)
+			continue
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		}
+		if c == sep && depth == 0 {
+			out = append(out, cur.String())
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	out = append(out, cur.String())
+	return out
+}
+
+// parseTOMLInlineTableArray parses `[{ k = v, ... }, { ... }]` into one key/value map per element.
+func parseTOMLInlineTableArray(v string) ([]map[string]string, error) {
+	body := strings.TrimSpace(v)
+	if !strings.HasPrefix(body, "[") || !strings.HasSuffix(body, "]") || len(body) < 2 {
+		return nil, fmt.Errorf("内联表数组必须以 [ ] 包裹: %q", strings.TrimSpace(v))
+	}
+	body = strings.TrimSpace(body[1 : len(body)-1])
+	if body == "" {
+		return nil, nil
+	}
+	var out []map[string]string
+	for _, elemRaw := range splitTOMLTopLevel(body, ',') {
+		elem := strings.TrimSpace(elemRaw)
+		if elem == "" {
+			continue
+		}
+		if !strings.HasPrefix(elem, "{") || !strings.HasSuffix(elem, "}") {
+			return nil, fmt.Errorf("内联表数组的元素不是 { } 表: %q", elem)
+		}
+		fields := make(map[string]string)
+		for _, kvRaw := range splitTOMLTopLevel(strings.TrimSpace(elem[1:len(elem)-1]), ',') {
+			kv := strings.TrimSpace(kvRaw)
+			if kv == "" {
+				continue
+			}
+			k, val, ok := splitTOMLKeyVal(kv)
+			if !ok {
+				return nil, fmt.Errorf("内联表字段格式无效: %q", kv)
+			}
+			fields[unquoteTOML(k)] = val
+		}
+		out = append(out, fields)
+	}
+	return out, nil
+}
+
+// parseAllowPortsInlineArray converts the official inline `allowPorts = [{ start = .., end = .. }]`
+// form into the UI whitelist spec (e.g. "2000-3000,4000").
+func parseAllowPortsInlineArray(v string) ([]string, error) {
+	tables, err := parseTOMLInlineTableArray(v)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, t := range tables {
+		single, hasSingle := t["single"]
+		if hasSingle {
+			n, err := parseTOMLInt(single)
+			if err != nil {
+				return nil, fmt.Errorf("allowPorts.single 的值 %q %w", strings.TrimSpace(single), err)
+			}
+			out = append(out, strconv.FormatInt(n, 10))
+			continue
+		}
+		start, hasStart := t["start"]
+		end, hasEnd := t["end"]
+		if !hasStart || !hasEnd {
+			return nil, errors.New("allowPorts 内联表缺少 single 或 start/end 字段")
+		}
+		a, err := parseTOMLInt(start)
+		if err != nil {
+			return nil, fmt.Errorf("allowPorts.start 的值 %q %w", strings.TrimSpace(start), err)
+		}
+		b, err := parseTOMLInt(end)
+		if err != nil {
+			return nil, fmt.Errorf("allowPorts.end 的值 %q %w", strings.TrimSpace(end), err)
+		}
+		if a == b {
+			out = append(out, strconv.FormatInt(a, 10))
+		} else {
+			out = append(out, fmt.Sprintf("%d-%d", a, b))
+		}
+	}
+	return out, nil
+}
+
+// parseHTTPPluginsInlineArray converts the official inline `httpPlugins = [{ name = .., addr = .. }]`
+// form into HTTPPluginSpec entries (dashboard guard entries stay managed internally).
+func parseHTTPPluginsInlineArray(v string) ([]HTTPPluginSpec, error) {
+	tables, err := parseTOMLInlineTableArray(v)
+	if err != nil {
+		return nil, err
+	}
+	var out []HTTPPluginSpec
+	for _, t := range tables {
+		spec := HTTPPluginSpec{Path: "/handler"}
+		if raw, ok := t["name"]; ok {
+			spec.Name = unquoteTOML(raw)
+		}
+		if raw, ok := t["addr"]; ok {
+			spec.Addr = unquoteTOML(raw)
+		}
+		if raw, ok := t["path"]; ok && strings.TrimSpace(raw) != "" {
+			spec.Path = unquoteTOML(raw)
+		}
+		if raw, ok := t["ops"]; ok {
+			spec.Ops = parseTOMLStringArray(raw)
+		}
+		if strings.TrimSpace(t["tlsVerify"]) == "true" {
+			spec.TLSVerify = true
+		}
+		if strings.TrimSpace(spec.Name) == "" || strings.TrimSpace(spec.Name) == "kurumi-dashboard-guard" {
+			continue
+		}
+		out = append(out, spec)
+	}
+	return out, nil
+}
+
+// tomlQuoteState tracks TOML string state across line boundaries so that triple-quoted multi-line
+// strings (triple-double-quote and triple-single-quote forms) are not mistaken for unclosed quotes.
+type tomlQuoteState struct {
+	quote   byte // 单行基础/字面字符串的引号，0 表示无
+	multi   byte // 多行字符串分隔符（" 或 '），0 表示无
+	escaped bool
+}
+
+// scanTOMLQuotes walks one raw line, updating q across lines, and returns the index of the first
+// comment '#' outside any string (or -1) plus the net '[' / ']' delta counted outside strings.
+func scanTOMLQuotes(s string, q *tomlQuoteState) (commentAt, delta int) {
+	commentAt = -1
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if q.multi != 0 {
+			// 多行字符串内部：只有成对的分隔符能退出；基础字符串里反斜杠转义下一个字符
+			// （含行尾反斜杠），字面字符串原样保留。
+			if q.multi == '"' && c == '\\' {
+				i++
+				continue
+			}
+			if c == q.multi && strings.HasPrefix(s[i:], strings.Repeat(string(q.multi), 3)) {
+				run := 0
+				for i+run < len(s) && s[i+run] == q.multi {
+					run++
+				}
+				q.multi = 0
+				i += run - 1 // 结尾多出来的引号属于字符串内容
+			}
+			continue
+		}
+		if q.quote != 0 {
+			if q.quote == '"' {
+				if q.escaped {
+					q.escaped = false
+					continue
+				}
+				if c == '\\' {
+					q.escaped = true
+					continue
+				}
+			}
+			if c == q.quote {
+				q.quote = 0
+			}
 			continue
 		}
 		if c == '#' {
-			return strings.TrimRight(s[:i], " \t")
+			commentAt = i
+			return commentAt, delta
 		}
+		if c == '"' || c == '\'' {
+			if strings.HasPrefix(s[i:], strings.Repeat(string(c), 3)) {
+				q.multi = c
+				i += 2
+				continue
+			}
+			q.quote = c
+			continue
+		}
+		if c == '[' {
+			delta++
+		} else if c == ']' {
+			delta--
+		}
+	}
+	return commentAt, delta
+}
+
+// foldMultilineTOMLLines joins logical TOML lines: multi-line arrays `[ ... ]` and triple-quoted
+// multi-line strings (`"""..."""` / ”'...”'). Inline comments are stripped for folded lines.
+func foldMultilineTOMLLines(rawLines []string) ([]string, error) {
+	var out []string
+	var buf strings.Builder
+	bracketDepth := 0
+	inFold := false
+	var q tomlQuoteState
+
+	flush := func() {
+		out = append(out, buf.String())
+		buf.Reset()
+		inFold = false
+	}
+
+	for idx, line := range rawLines {
+		rawTrim := strings.TrimSpace(line)
+		wasMulti := q.multi != 0
+		if !wasMulti && !inFold && bracketDepth == 0 && (rawTrim == "" || strings.HasPrefix(rawTrim, "#")) {
+			out = append(out, rawTrim)
+			continue
+		}
+		commentAt, delta := scanTOMLQuotes(line, &q)
+		if q.quote != 0 {
+			return nil, fmt.Errorf("TOML 第 %d 行存在未闭合的字符串引号", idx+1)
+		}
+		cleaned := line
+		if commentAt >= 0 {
+			cleaned = strings.TrimRight(line[:commentAt], " \t")
+		}
+		trimmed := strings.TrimSpace(cleaned)
+		if !wasMulti && !inFold && bracketDepth == 0 && q.multi == 0 &&
+			(trimmed == "" || (strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") && !strings.Contains(trimmed, "="))) {
+			out = append(out, trimmed)
+			continue
+		}
+		if wasMulti || inFold || bracketDepth > 0 || q.multi != 0 || delta > 0 {
+			if buf.Len() > 0 {
+				if wasMulti {
+					// 多行字符串的换行是内容的一部分，不能像数组那样折叠成空格。
+					buf.WriteByte('\n')
+				} else {
+					buf.WriteByte(' ')
+				}
+			}
+			if wasMulti {
+				buf.WriteString(cleaned)
+			} else {
+				buf.WriteString(trimmed)
+			}
+			bracketDepth += delta
+			if bracketDepth < 0 {
+				return nil, fmt.Errorf("TOML 第 %d 行存在多余的右方括号 ']'", idx+1)
+			}
+			inFold = true
+			if q.multi == 0 && bracketDepth == 0 {
+				flush()
+			}
+			continue
+		}
+		out = append(out, line)
+	}
+	if bracketDepth != 0 {
+		return nil, errors.New("TOML 存在未闭合的多行数组 '['")
+	}
+	if q.multi != 0 {
+		return nil, errors.New("TOML 存在未闭合的多行字符串（三引号）")
+	}
+	return out, nil
+}
+
+func stripTOMLInlineComment(s string) string {
+	var q tomlQuoteState
+	commentAt, _ := scanTOMLQuotes(s, &q)
+	if commentAt >= 0 {
+		return strings.TrimRight(s[:commentAt], " \t")
 	}
 	return s
 }
@@ -1963,6 +2370,17 @@ func splitTOMLKeyVal(line string) (string, string, bool) {
 
 func unquoteTOML(v string) string {
 	v = strings.TrimSpace(v)
+	// 三引号多行字符串必须优先处理："""""" 这种空串同时满足单引号分支的首尾判断。
+	if len(v) >= 6 {
+		if strings.HasPrefix(v, `"""`) && strings.HasSuffix(v, `"""`) {
+			inner := v[3 : len(v)-3]
+			// TOML 规定紧跟开头分隔符的换行会被裁掉，行尾反斜杠还会吞掉换行与续行缩进。
+			return unescapeTOMLBasic(strings.TrimPrefix(inner, "\n"))
+		}
+		if strings.HasPrefix(v, "'''") && strings.HasSuffix(v, "'''") {
+			return strings.TrimPrefix(v[3:len(v)-3], "\n")
+		}
+	}
 	if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
 		if v[0] == '"' {
 			if u, err := strconv.Unquote(v); err == nil {
@@ -1972,6 +2390,60 @@ func unquoteTOML(v string) string {
 		return v[1 : len(v)-1]
 	}
 	return v
+}
+
+// unescapeTOMLBasic decodes TOML basic-string escapes (tab/newline/carriage-return, quote, backslash,
+// \uXXXX and \UXXXXXXXX) plus the line-ending backslash, so a multi-line basic string keeps its value.
+func unescapeTOMLBasic(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '\\' || i+1 >= len(s) {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		switch s[i] {
+		case 'b':
+			b.WriteByte('\b')
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case 'f':
+			b.WriteByte('\f')
+		case 'r':
+			b.WriteByte('\r')
+		case '"':
+			b.WriteByte('"')
+		case '\\':
+			b.WriteByte('\\')
+		case '\n':
+			// 行尾反斜杠：吞掉换行以及续行行首的空白
+			for i+1 < len(s) && (s[i+1] == ' ' || s[i+1] == '\t' || s[i+1] == '\r' || s[i+1] == '\n') {
+				i++
+			}
+		case 'u', 'U':
+			n := 4
+			if s[i] == 'U' {
+				n = 8
+			}
+			if i+n < len(s) {
+				if r, err := strconv.ParseUint(s[i+1:i+1+n], 16, 32); err == nil {
+					b.WriteRune(rune(r))
+					i += n
+					continue
+				}
+			}
+			b.WriteByte('\\')
+			b.WriteByte(s[i])
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
 }
 
 func parseTOMLStringArray(v string) []string {

@@ -37,12 +37,125 @@ jobs:
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
           go-version: stable
-      - name: Format, Vet, Test & Build Check
+      - name: Node Syntax Check
+        shell: bash
         run: |
-          node --check web/app.js
+          for f in web/js/*.js; do node --check "$f"; done
+      - name: gofmt Check (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          unformatted="$(gofmt -s -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt -s -l reports unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: gofmt Check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $unformatted = gofmt -s -l .
+          if ($unformatted) {
+            Write-Host "gofmt -s -l reports unformatted files:"
+            $unformatted
+            exit 1
+          }
+      - name: Vet, Test & Build Check (Linux)
+        if: runner.os == 'Linux'
+        run: |
           go vet ./...
           go test -v -race ./...
           go build -o kurumi-check ./cmd/kurumi
+      - name: Vet, Test & Build Check (Windows)
+        # Windows runner 偶发慢盘/杀软扫描会把 -race 全量测试拖到默认 10m 超时，显式放宽到 15m（#60）。
+        # pwsh 不会因中间命令非零退出而失败，所以每步都显式检查 $LASTEXITCODE，避免 vet 失败被 test/build 掩盖。
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -v -race -timeout 15m ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -o kurumi-check.exe ./cmd/kurumi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  package-smoke:
+    name: Package Scripts & Docker Smoke
+    # PR 与 push 都跑：让打包脚本、Dockerfile 的坏损在合并前就暴露（#54）。
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            cmd
+            internal
+            packaging
+            scripts
+            web
+      - name: Python Compile & Version Cross-Check
+        # 三个打包脚本在 import 阶段都会校验 VERSION 与 internal/version/version.go 是否一致（#53）。
+        run: |
+          python3 -m py_compile scripts/*.py
+          python3 scripts/package-native.py --help > /dev/null
+          python3 - <<'PY'
+          import importlib.util
+
+          spec = importlib.util.spec_from_file_location('package_portable', 'scripts/package-portable.py')
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          print('package-portable.py VERSION =', module.VERSION)
+          PY
+      - name: Pinned FRP Metadata Smoke (offline)
+        # 用 KURUMI_FRP_RELEASE 注入假元数据，验证固定 tag 解析、资产匹配与 digest 字段校验，
+        # 不访问网络、不产出安装包。
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          sys.path.insert(0, 'scripts')
+          import bundled_frp
+
+          tag = bundled_frp.pinned_tag()
+          asset = f'frp_{tag[1:]}_linux_amd64.tar.gz'
+          release = {
+              'tag_name': tag,
+              'draft': False,
+              'prerelease': False,
+              'assets': [{
+                  'name': asset,
+                  'size': 14564595,
+                  'digest': 'sha256:' + '0' * 64,
+                  'browser_download_url': f'https://github.com/fatedier/frp/releases/download/{tag}/{asset}',
+              }],
+          }
+          os.environ['KURUMI_FRP_RELEASE'] = json.dumps(release)
+          platform, prefix, suffix, resolved = bundled_frp.resolve_asset(bundled_frp.release_metadata(), tag, 'linux_amd64')
+          assert (platform, prefix, suffix) == ('linux_amd64', f'frp_{tag[1:]}_linux_amd64', '.tar.gz')
+          assert resolved['digest'] == 'sha256:' + '0' * 64
+          print(f'pinned frp {tag} -> {prefix}{suffix} digest-checked OK')
+          PY
+      - name: Docker Build Smoke
+        # 真实构建一次镜像：验证 #49 的 python3、frp 下载校验、非 root 用户等整条链路。
+        timeout-minutes: 8
+        run: docker build --progress=plain --build-arg GITHUB_TOKEN="${{ github.token }}" -t kurumifrp:ci .
+      - name: Docker Run Smoke
+        # 验证入口二进制可执行、以 UID 10001 运行、内置 frp 二进制到位且 data 目录可写。
+        run: |
+          docker run --rm kurumifrp:ci -version
+          docker run --rm --entrypoint sh kurumifrp:ci -c '
+            id
+            test "$(id -u)" = 10001
+            test -x /opt/kurumifrp/bundled/frpc
+            test -x /opt/kurumifrp/bundled/frps
+            touch /opt/kurumifrp/data/.writable
+            rm -f /opt/kurumifrp/data/.writable
+          '
 
   package:
     name: Package (${{ matrix.os }})

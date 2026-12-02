@@ -3,7 +3,6 @@ import argparse
 import gzip
 import hashlib
 import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,9 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundled_frp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-if not re.fullmatch(r'(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})', VERSION):
-    raise ValueError(f'invalid three-segment SemVer (expected MAJOR.MINOR.PATCH): {VERSION}')
+# VERSION 与 internal/version/version.go 的 Current 不一致时直接退出，避免打出版本错位的安装包。
+VERSION = bundled_frp.app_version(ROOT)
+# 固定包内文件时间戳与 rpm/dpkg 的 buildtime，使同样输入的 deb/rpm 字节级可复现（#55）。
+SOURCE_DATE_EPOCH = int(os.environ.get('SOURCE_DATE_EPOCH') or '0')
+REPRODUCIBLE_ENV = dict(os.environ, SOURCE_DATE_EPOCH=str(SOURCE_DATE_EPOCH))
 OUT = ROOT / 'dist-native'
 
 
@@ -124,6 +125,12 @@ def populate_linux_tree(stage, binary, bundled_dir):
         if p.is_dir():
             p.chmod(0o755)
 
+    # 统一整棵打包树的时间戳（含符号链接本身），dpkg-deb / cp -a 会原样带入包内，
+    # 否则「同一份源码两次打包」会因 mtime 不同而产出不同字节。
+    for p in stage.rglob('*'):
+        os.utime(p, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH), follow_symlinks=False)
+    os.utime(stage, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH))
+
 
 def maintainer_script(action):
     body = (ROOT / 'packaging/linux/lifecycle.sh').read_text(encoding='utf-8').replace('@PACKAGE_VERSION@', VERSION)
@@ -178,7 +185,10 @@ Description: Tokisaki Kurumi themed WebUI manager with bundled official frpc and
             if p.is_file() and not p.is_symlink()
         )
         write_text(deb_stage / 'DEBIAN/md5sums', md5s)
-        run(['dpkg-deb', '--root-owner-group', '--build', deb_stage, OUT / f'kurumifrp_{VERSION}_{arch}.deb'])
+        run(
+            ['dpkg-deb', '--root-owner-group', '--build', deb_stage, OUT / f'kurumifrp_{VERSION}_{arch}.deb'],
+            env=REPRODUCIBLE_ENV,
+        )
 
         if deb_only or rpm_arch is None:
             return
@@ -201,6 +211,8 @@ AutoReqProv: no
 Requires: ca-certificates, systemd, shadow-utils, procps-ng
 %global debug_package %{{nil}}
 %global __os_install_post %{{nil}}
+# 固定 buildhost，配合 SOURCE_DATE_EPOCH 让 RPM 头里的构建信息不随构建机变化。
+%define _buildhost reproducible.invalid
 %description
 Self-contained FRP server and client WebUI controller bundling official frpc and frps.
 %install
@@ -212,9 +224,14 @@ setup_service
 %preun
 {common}
 if [ "$1" = 0 ]; then stop_service; fi
+# 卸载语义与 DEB 对齐（#51）：dnf remove 等价于 apt remove —— 只停服务、禁用 unit，
+# 绝不删除 /opt/kurumifrp/data（配置、密钥、日志）。RPM 没有 apt purge 等价阶段，
+# 需要彻底清理时请显式执行（二选一）：
+#   sudo /opt/kurumifrp/kurumifrp -native-maintenance purge -install-dir /opt/kurumifrp
+#   sudo rm -rf /opt/kurumifrp && sudo userdel kurumifrp
 %postun
 {common}
-if [ "$1" = 0 ]; then cleanup_unit; purge_all; fi
+if [ "$1" = 0 ]; then cleanup_unit; fi
 %files
 /usr/bin/kurumifrp
 %dir /opt/kurumifrp
@@ -228,7 +245,10 @@ if [ "$1" = 0 ]; then cleanup_unit; purge_all; fi
 '''
         spec_path = rpm_top / 'SPECS/kurumifrp.spec'
         write_text(spec_path, spec)
-        run(['rpmbuild', '-bb', '--define', f'_topdir {rpm_top}', '--target', rpm_arch, spec_path])
+        run(
+            ['rpmbuild', '-bb', '--define', f'_topdir {rpm_top}', '--target', rpm_arch, spec_path],
+            env=REPRODUCIBLE_ENV,
+        )
         rpms = list((rpm_top / 'RPMS').rglob('*.rpm'))
         if len(rpms) != 1:
             raise SystemExit(f'Expected 1 RPM, found {len(rpms)}')

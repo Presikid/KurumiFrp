@@ -3,243 +3,134 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KurumiFrp · 全量 FRP 控制台与跨实例远控中心</title>
+  <title>KurumiFrp · FRP 服务端与客户端控制台</title>
   <link rel="icon" type="image/webp" href="assets/s_31.webp" />
+  <meta name="theme-color" content="#fbfefd" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Strict Pre-Authentication Gate: Zero panel DOM or state exposure prior to login -->
-  <section id="loginGate" class="yc-login-stage" aria-label="登录验证">
-    <div id="loginBgLayer" class="yc-login-bg-layer"></div>
-    <div class="yc-login-scrim"></div>
-    <div class="yc-login-shell">
-      <div class="yc-login-showcase">
-        <span class="yc-eyebrow">KURUMIFRP · OFFICIAL FRP V1 ENGINE</span>
-        <h1 class="yc-serif-hero">KurumiFrp</h1>
-        <p class="yc-login-lead">
-          原生覆盖 <code>frps</code> 与 <code>frpc</code> 全量配置能力，支持 UI 表单与代码配置文件双向实时同步，以及基于连接关系的跨实例远控与 P2P 隧道编排。
-        </p>
-        <div class="yc-login-slide-caption" id="loginSlideCaption">01 · 古典藏书阁斜阳</div>
+<a class="skip-link" href="#mainStudio">跳到主要内容</a>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 9c2.6-3.2 5.2-3.2 7.8 0s5.2 3.2 7.8 0 5.2-3.2 7.8 0M2 16c2.6-3.2 5.2-3.2 7.8 0s5.2 3.2 7.8 0 5.2-3.2 7.8 0"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 15.2A8.5 8.5 0 0 1 9.3 3.9a8.5 8.5 0 1 0 11.2 11.3Z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6V8ZM12 17v4"/></symbol>
+  <symbol id="i-node" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="19" cy="18" r="2.4"/><path d="M7.4 11 16.6 6.9M7.4 13l9.2 4.1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.7A9.7 9.7 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a17 17 0 0 1-3.2 4M6.4 7.8A17 17 0 0 0 2 12s3.6 6.5 10 6.5c1.3 0 2.5-.3 3.6-.7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-shell" viewBox="0 0 24 24"><path d="M12 20.6c-3.9 0-6.8-2.5-6.8-6 0-4.2 3-7.5 6.8-9.4 3.8 1.9 6.8 5.2 6.8 9.4 0 3.5-2.9 6-6.8 6Z"/><path d="M12 20.6V8.8M12 20.6 8 10.9M12 20.6l4-9.7M12 20.6l-6-5.2M12 20.6l6-5.2"/></symbol>
+  <symbol id="i-lily" viewBox="0 0 100 100"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M50 62C46 42 36 26 22 14"/><path d="M50 62c4-20 14-36 28-48"/><path d="M50 62C38 50 22 46 6 44"/><path d="M50 62c12-12 28-16 44-18"/><path d="M50 62C44 48 36 38 24 30"/><path d="M50 62c6-14 14-24 26-32"/><path d="M50 62V36"/></g><g fill="currentColor"><circle cx="22" cy="14" r="3"/><circle cx="78" cy="14" r="3"/><circle cx="6" cy="44" r="3"/><circle cx="94" cy="44" r="3"/><circle cx="24" cy="30" r="2.4"/><circle cx="76" cy="30" r="2.4"/><circle cx="50" cy="34" r="2.4"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.6-3 7.9-7 9-4-1.1-7-4.4-7-9V6l7-3Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3.5"/><path d="M10.5 10.5 20 20M16 16l2.5-2.5M13.5 13.5 16 16"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 1 0-5.7l2.3-2.3a4 4 0 1 1 5.7 5.7L16 13.7"/><path d="M14 10a4 4 0 0 1 0 5.7l-2.3 2.3a4 4 0 1 1-5.7-5.7L8 10.3"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 5-5 3.5 3.5L16 13l4 4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19h14"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 5H6v14h8M11 12h9M17 9l3 3-3 3"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v10H4z"/></symbol>
+</svg>
+<!-- ============ 登录 ============ -->
+<section id="loginGate" class="login-screen" aria-label="登录">
+  <div class="login-bg" aria-hidden="true"></div>
+  <div class="login-veil" aria-hidden="true"></div>
+  <div class="login-wrap">
+    <div class="login-showcase">
+      <p class="eyebrow"><i class="dot13">13</i>KURUMIFRP · FRP CONTROL</p>
+      <h1>KurumiFrp</h1>
+      <p class="lede">管理 frps 服务端与 frpc 客户端：参数全部可视化，表单与 TOML 双向同步，已连接的实例可直接远控并组建 P2P 隧道。</p>
+      <div class="login-facts">
+        <span><b id="loginVer">v0.10.0</b> 版本</span>
+        <span><b>frps / frpc</b> 官方核心</span>
+        <span><b>本机面板</b> 单管理员</span>
       </div>
-
-      <form id="loginForm" class="yc-login-card" autocomplete="on">
-        <div class="yc-login-card-head">
-          <img src="assets/s_36.webp" alt="Kurumi Animated Avatar" class="yc-login-avatar" />
-          <div>
-            <div class="yc-login-kicker">AUTHENTICATION REQUIRED</div>
-            <h2 class="yc-login-title">控制台安全登录</h2>
-          </div>
-        </div>
-        <div id="loginFirstRunHint" class="yc-notice yc-notice-pink" hidden>
-          首次启动默认用户名为 <code>admin</code>，密码留空即可直接登录；进入后可在「应用与画廊 → 面板设置与账户安全」修改专属密码及服务端口。
-        </div>
-        <div id="loginErrorBox" class="yc-notice yc-notice-danger" hidden></div>
-
-        <label class="yc-field">
-          <span class="yc-field-label">管理员用户名</span>
-          <input id="loginUsername" name="username" type="text" value="admin" required autocomplete="username" placeholder="admin" />
-        </label>
-        <div class="yc-field">
-          <label class="yc-field-label" for="loginPassword">登录密码</label>
-          <div class="yc-pass-wrap">
-            <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="首次运行可留空" />
-            <button type="button" class="yc-eye-btn" data-eye-for="loginPassword" title="显示密码" aria-label="显示或隐藏密码"></button>
-          </div>
-        </div>
-
-        <button id="loginSubmitBtn" type="submit" class="yc-btn yc-btn-primary yc-btn-block">
-          进入 KurumiFrp 控制台
-        </button>
-        <div class="yc-login-foot">
-          <span id="loginVersionBadge">v0.9.11</span>
-          <span>未登录状态下所有实例与配置接口均严格锁定</span>
-        </div>
-      </form>
     </div>
-  </section>
-
-  <!-- Authenticated Application Shell (Mounted ONLY after session verification) -->
-  <div id="appShell" class="yc-app-shell" hidden>
-    <header class="yc-topbar">
-      <div class="yc-brand" data-nav="home" role="button" tabindex="0">
-        <img src="assets/s_31.webp" alt="KurumiFrp" class="yc-brand-avatar" />
-        <div class="yc-brand-text">
-          <span class="yc-brand-name">KurumiFrp</span>
-          <span id="topVersionBadge" class="yc-brand-ver">v0.9.11</span>
-        </div>
+    <form id="loginForm" class="login-card panel-card" autocomplete="on">
+      <div class="login-head">
+        <img src="assets/s_36.webp" alt="" class="login-avatar" decoding="async" />
+        <div><p class="hint">管理员登录</p><h2>进入控制台</h2></div>
       </div>
-
-      <nav class="yc-topnav" aria-label="主导航">
-        <button type="button" class="yc-nav-item is-active" data-nav="home">
-          <span class="yc-nav-en">HOME</span>
-          <span class="yc-nav-zh">主舞台</span>
-        </button>
-        <button type="button" class="yc-nav-item" data-nav="frps">
-          <span class="yc-nav-en">FRPS</span>
-          <span class="yc-nav-zh">服务端</span>
-          <span id="navBadgeFrps" class="yc-nav-pill">0</span>
-        </button>
-        <button type="button" class="yc-nav-item" data-nav="frpc">
-          <span class="yc-nav-en">FRPC</span>
-          <span class="yc-nav-zh">客户端</span>
-          <span id="navBadgeFrpc" class="yc-nav-pill">0</span>
-        </button>
-        <button type="button" class="yc-nav-item" data-nav="topology">
-          <span class="yc-nav-en">TOPOLOGY</span>
-          <span class="yc-nav-zh">远控与P2P</span>
-          <span id="navBadgeRemote" class="yc-nav-pill yc-nav-pill-pink">0</span>
-        </button>
-        <button type="button" class="yc-nav-item" data-nav="system">
-          <span class="yc-nav-en">SYSTEM</span>
-          <span class="yc-nav-zh">应用与画廊</span>
-        </button>
-      </nav>
-
-      <div class="yc-top-actions">
-        <button type="button" id="topSchemeBtn" class="yc-scheme-chip" title="切换独立配置方案">
-          <span class="yc-dot yc-dot-ok"></span>
-          <span id="topSchemeLabel">默认配置方案</span>
-        </button>
-        <span id="topUserBadge" class="yc-user-chip">admin</span>
-        <button type="button" id="logoutBtn" class="yc-btn yc-btn-ghost-dark yc-btn-sm">退出</button>
-      </div>
-    </header>
-
-    <main id="mainViewport" class="yc-main-viewport">
-      <!-- View 1: HOME (Yuimi-Chaya Kisara Full-Bleed Stage) -->
-      <section id="viewHome" class="yc-view yc-home-stage">
-        <div id="homeSlidesContainer" class="yc-home-slides"></div>
-        <div class="yc-home-scrim"></div>
-
-        <div class="yc-home-center">
-          <div class="yc-home-kicker">CONNECTION-DRIVEN FRP V1 ORCHESTRATOR</div>
-          <h1 class="yc-home-title">KurumiFrp</h1>
-          <p class="yc-home-subtitle">
-            服务端与客户端分板块精细化治理 · 100% 官方配置参数 UI 原生覆盖 · 实时双向 TOML 同步 · 基于连接的跨实例远控与 P2P 直连
-          </p>
-          <div id="homeMetricsBar" class="yc-home-metrics"></div>
-        </div>
-
-        <!-- Filmstrip Drawer when expanded -->
-        <div id="homeFilmstrip" class="yc-home-filmstrip" hidden></div>
-
-        <!-- Bottom-Left Capsule (Yuimi-Chaya signature bottom-left control capsule) -->
-        <div class="yc-home-capsule">
-          <img id="homeCapsuleThumb" src="assets/s_01.webp" alt="Current Slide" class="yc-capsule-thumb" />
-          <div class="yc-capsule-meta">
-            <span id="homeCapsuleIndex" class="yc-capsule-idx">SLIDE 01 / 11</span>
-            <strong id="homeCapsuleTitle" class="yc-capsule-name">古典藏书阁斜阳</strong>
-          </div>
-          <div class="yc-capsule-btns">
-            <button type="button" id="homePrevSlideBtn" class="yc-icon-btn" title="上一张插画">‹</button>
-            <button type="button" id="homeNextSlideBtn" class="yc-icon-btn" title="下一张插画">›</button>
-            <button type="button" id="homeStripToggleBtn" class="yc-icon-btn" title="展开/收起壁纸胶片">⊞</button>
-          </div>
-        </div>
-
-        <!-- Bottom-Right Rectangular Outlined Buttons (Yuimi-Chaya signature right-corner action bar) -->
-        <div class="yc-home-actions-br">
-          <button type="button" id="homeAutoBtn" class="yc-rect-btn is-on">AUTO 轮播 · ON</button>
-          <button type="button" class="yc-rect-btn" data-nav-jump="frps">FRPS 服务端 →</button>
-          <button type="button" class="yc-rect-btn" data-nav-jump="frpc">FRPC 客户端 →</button>
-          <button type="button" class="yc-rect-btn" data-nav-jump="topology">远控与 P2P →</button>
-        </div>
-      </section>
-
-      <!-- View 2: FRPS Server Section (Yuimi-Chaya WORKS + BLOG Grid Layout) -->
-      <section id="viewFrps" class="yc-view yc-editorial-page" hidden>
-        <div class="yc-page-hero">
-          <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">FRPS SERVER &amp; CONNECTED CLIENTS</span>
-            <h2 class="yc-hero-zh">FRPS 服务端与接入实例远控</h2>
-            <p class="yc-hero-desc">
-              独立管理本机所有 <code>frps</code> 服务端实例（覆盖监听、虚拟主机、OIDC/Token 鉴权、QUIC/TLS、SSH 隧道网关、HTTP 插件与连接限流看板），并可直接通过已建立的实例连接远控任意接入的 <code>frpc</code> 客户端配置。
-            </p>
-            <div class="yc-hero-toolbar">
-              <button type="button" id="btnNewServer" class="yc-btn yc-btn-primary">+ 新建 FRPS 服务端实例</button>
-              <button type="button" id="btnImportServerToml" class="yc-btn yc-btn-outline">导入 frps.toml</button>
-            </div>
-          </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_13.webp');"></div>
-        </div>
-
-        <div class="yc-workspace-container">
-          <aside id="frpsSidebar" class="yc-sidebar"></aside>
-          <div id="frpsMainPane" class="yc-content-pane"></div>
-        </div>
-      </section>
-
-      <!-- View 3: FRPC Client Section -->
-      <section id="viewFrpc" class="yc-view yc-editorial-page" hidden>
-        <div class="yc-page-hero">
-          <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">FRPC CLIENT &amp; FULL TUNNEL STUDIO</span>
-            <h2 class="yc-hero-zh">FRPC 客户端与全功能隧道管理</h2>
-            <p class="yc-hero-desc">
-              每个 <code>frpc</code> 实例严格遵循连接权限边界，仅管理自身配置与隧道规则；原生支持全部 8 种隧道协议、端口段批量映射、全部 10 种官方客户端插件、负载均衡、健康检查、访问端（Visitor）及 UI ⇄ TOML 双向实时同步。
-            </p>
-            <div class="yc-hero-toolbar">
-              <button type="button" id="btnNewClient" class="yc-btn yc-btn-primary">+ 新建 FRPC 客户端实例</button>
-              <button type="button" id="btnImportClientToml" class="yc-btn yc-btn-outline">导入 frpc.toml</button>
-            </div>
-          </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_14.webp');"></div>
-        </div>
-
-        <div class="yc-workspace-container">
-          <aside id="frpcSidebar" class="yc-sidebar"></aside>
-          <div id="frpcMainPane" class="yc-content-pane"></div>
-        </div>
-      </section>
-
-      <!-- View 4: TOPOLOGY (Connection-Based Remote Control & P2P Coordinator) -->
-      <section id="viewTopology" class="yc-view yc-editorial-page" hidden>
-        <div class="yc-page-hero">
-          <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">INSTANCE LINK TOPOLOGY &amp; P2P MESH</span>
-            <h2 class="yc-hero-zh">跨实例连接拓扑与 P2P 协同中心</h2>
-            <p class="yc-hero-desc">
-              基于真实的 <code>frpc → frps</code> 实例连接关系自动构建控制平面：服务端可跨公网/NAT 直接管理已连入的客户端实例配置，并协同多台无公网 IP 主机（如家里电脑 C 与朋友电脑 E）一键打通 <code>XTCP</code> 点对点直连隧道。
-            </p>
-          </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_15.webp');"></div>
-        </div>
-
-        <div class="yc-workspace-container">
-          <aside id="topologySidebar" class="yc-sidebar"></aside>
-          <div id="topologyMainPane" class="yc-content-pane"></div>
-        </div>
-      </section>
-
-      <!-- View 5: SYSTEM & CURATED KURUMI GALLERY -->
-      <section id="viewSystem" class="yc-view yc-editorial-page" hidden>
-        <div class="yc-page-hero">
-          <div class="yc-page-hero-copy">
-            <span class="yc-hero-en">APPLICATION CONTROL &amp; CURATED GALLERY</span>
-            <h2 class="yc-hero-zh">应用控制、无缝热更新与精选画廊</h2>
-            <p class="yc-hero-desc">
-              管理多套独立工作区配置方案、默认内置轻量压缩 WebP 并支持一键从 GitHub 仓库按需拉取 SHA-256 校验原画质素材包、热更新上游官方 <code>fatedier/frp</code> 核心与本体，并维护单用户登录凭据。
-            </p>
-          </div>
-          <div class="yc-page-hero-art" style="background-image: url('assets/s_16.webp');"></div>
-        </div>
-
-        <div class="yc-workspace-container">
-          <aside id="systemSidebar" class="yc-sidebar"></aside>
-          <div id="systemMainPane" class="yc-content-pane"></div>
-        </div>
-      </section>
-    </main>
+      <div id="loginFirstRun" class="warn-band" hidden>首次启动：用户名 <code>admin</code>，密码留空即可登录。登录后请立即在「应用与画廊 → 端口与账户」设置密码。</div>
+      <div id="loginError" class="err-band" role="alert" hidden></div>
+      <label class="field"><span>用户名</span><input id="loginUser" name="username" type="text" value="admin" autocomplete="username" required /></label>
+      <label class="field"><span>密码</span>
+        <span class="pwd-wrap">
+          <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="首次运行可留空" />
+          <button type="button" class="pwd-eye" data-eye="loginPass" aria-label="显示密码"><svg class="i"><use href="#i-eye"/></svg></button>
+        </span>
+      </label>
+      <button id="loginBtn" type="submit" class="btn btn-primary btn-block">登录</button>
+      <p class="login-foot">未登录时所有实例与配置接口均锁定。</p>
+    </form>
   </div>
+</section>
 
-  <!-- Universal Modal Container (Tunnel Editor, TOML Import, Policy Editor, Lightbox, Confirmations) -->
-  <div id="modalBackdrop" class="yc-modal-backdrop" hidden>
-    <div id="modalDialog" class="yc-modal-dialog" role="dialog" aria-modal="true"></div>
+<!-- ============ 应用外壳 ============ -->
+<div id="appShell" class="app-shell" hidden>
+  <header class="topbar">
+    <button type="button" class="icon-btn nav-toggle" id="navToggle" aria-label="打开导航" aria-expanded="false"><svg class="i"><use href="#i-chevron"/></svg></button>
+    <div class="brand" data-nav="home" role="button" tabindex="0" aria-label="返回总览">
+      <div class="mini-dial" id="miniDial" aria-hidden="true"></div>
+      <div class="brand-txt"><b>KurumiFrp</b><span id="brandVer">v0.10.0</span></div>
+    </div>
+    <nav class="views" id="topNav" role="tablist" aria-label="主视图">
+      <button class="vbtn" data-nav="home" role="tab" aria-selected="true" aria-controls="paneHome"><svg class="i"><use href="#i-wave"/></svg>总览</button>
+      <button class="vbtn" data-nav="frps" role="tab" aria-selected="false" aria-controls="paneFrps"><svg class="i"><use href="#i-server"/></svg>服务端<span class="nav-count" id="badgeFrps">0</span></button>
+      <button class="vbtn" data-nav="frpc" role="tab" aria-selected="false" aria-controls="paneFrpc"><svg class="i"><use href="#i-plug"/></svg>客户端<span class="nav-count" id="badgeFrpc">0</span></button>
+      <button class="vbtn" data-nav="topology" role="tab" aria-selected="false" aria-controls="paneTopology"><svg class="i"><use href="#i-node"/></svg>远控与 P2P<span class="nav-count" id="badgeRemotes">0</span></button>
+      <button class="vbtn" data-nav="system" role="tab" aria-selected="false" aria-controls="paneSystem"><svg class="i"><use href="#i-gear"/></svg>应用与画廊</button>
+    </nav>
+    <div class="top-right">
+      <button type="button" class="tide-pill" id="schemeChip" title="切换配置方案"><i class="pulse"></i><span id="schemeLabel">默认方案</span></button>
+      <span class="who" id="whoChip"><svg class="i"><use href="#i-user"/></svg><b id="whoName">admin</b></span>
+      <button type="button" class="icon-btn" id="logoutBtn" aria-label="退出登录" title="退出登录"><svg class="i"><use href="#i-logout"/></svg></button>
+      <span class="clock-text" id="clockText">--:--:--</span>
+    </div>
+  </header>
+  <div class="nav-scrim" id="navScrim" hidden></div>
+
+  <main class="studio" id="mainStudio">
+    <aside class="col-list panel-card" id="rosterPane" aria-label="实例目录"></aside>
+    <div class="col-main">
+      <div class="stage" id="stage"></div>
+      <section class="view-pane" id="paneHome" data-pane="home" role="tabpanel" aria-label="总览"></section>
+      <section class="view-pane" id="paneFrps" data-pane="frps" role="tabpanel" aria-label="服务端" hidden></section>
+      <section class="view-pane" id="paneFrpc" data-pane="frpc" role="tabpanel" aria-label="客户端" hidden></section>
+      <section class="view-pane" id="paneTopology" data-pane="topology" role="tabpanel" aria-label="远控与 P2P" hidden></section>
+      <section class="view-pane" id="paneSystem" data-pane="system" role="tabpanel" aria-label="应用与画廊" hidden></section>
+    </div>
+    <aside class="col-side panel-card" id="sidePane" aria-label="参数与日志"></aside>
+  </main>
+</div>
+
+<div id="modal" class="modal-overlay" hidden>
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h3 id="modalTitle">对话框</h3><button type="button" class="icon-btn" id="modalClose" aria-label="关闭"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
   </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="nav-scrim" id="modalScrim" hidden></div>
 
-  <!-- Toast Stack -->
-  <div id="toastStack" class="yc-toast-stack" aria-live="polite"></div>
-
-  <script src="app.js"></script>
+<script src="js/core.js"></script>
+<script src="js/frps.js"></script>
+<script src="js/frpc.js"></script>
+<script src="js/topology.js"></script>
+<script src="js/system.js"></script>
 </body>
 </html>

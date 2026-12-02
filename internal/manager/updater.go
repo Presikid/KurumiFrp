@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -88,8 +89,13 @@ type UpdateManager struct {
 	allowLocal   bool // enabled only in unit tests for 127.0.0.1 httptest servers
 }
 
+// errDownloadRangeStale 表示已有 .part 与服务器上的文件已对不上（Range 越界），必须丢弃重下。
+var errDownloadRangeStale = errors.New("断点续传范围已失效")
+
 // NewUpdateManager initializes UpdateManager and loads optional proxy settings.
 func NewUpdateManager(dataDir string, rt *RuntimeSupervisor, onShutdown func(exitCode int)) *UpdateManager {
+	// 进程启动时补一次旧自更新临时目录清理（Windows 安装器运行中删不掉，只能下次再清，#40）
+	cleanupStaleUpdateTempDirs()
 	um := &UpdateManager{
 		dataDir:      dataDir,
 		settingsPath: filepath.Join(dataDir, "update_settings.json"),
@@ -437,17 +443,25 @@ func (u *UpdateManager) ApplyFRPUpdate(ctx context.Context, proxyOverride *strin
 		return LocateBinaries(u.dataDir), 0, errFRPUpToDate
 	}
 	if !st.CanAutoUpdate || st.AssetURL == "" || st.sha256 == "" || rel == nil {
-		return CoreBinaryInfo{}, 0, errors.New("当前系统架构暂不支持自动拉取上游 FRP 二进制包或缺少校验摘要")
+		return CoreBinaryInfo{}, 0, errors.New("当前系统架构暂不支持自动拉取上游 FRP 二进制包，或官方校验清单中缺少该架构的合法 SHA-256 摘要")
 	}
 
-	archiveBytes, err := u.downloadBytes(ctx, client, st.AssetURL, maxUpdateArchiveBytes)
+	// 先落 data/updates/<name>.part 并支持断点续传：关页面/刷新中断后重试不必从 0 开始（#37）
+	archiveBytes, archivePart, err := u.downloadBytesResumable(ctx, client, st.AssetURL, maxUpdateArchiveBytes, true)
 	if err != nil {
 		return CoreBinaryInfo{}, 0, fmt.Errorf("下载官方 FRP 压缩包失败: %w", err)
 	}
 	actualSum := sha256.Sum256(archiveBytes)
 	if !strings.EqualFold(hex.EncodeToString(actualSum[:]), st.sha256) {
+		discardDownloadedPart(archivePart)
 		return CoreBinaryInfo{}, 0, errors.New("官方 FRP 压缩包 SHA-256 校验不一致，已拒绝安装")
 	}
+	// 校验通过后才把 .part 原子改名为正式压缩包，避免半截文件被当成完整包
+	archivePath := filepath.Join(filepath.Dir(archivePart), safeAssetFileName(st.AssetName))
+	if err := commitDownloadedPart(archivePart, archivePath, 0o600); err != nil {
+		return CoreBinaryInfo{}, 0, fmt.Errorf("保存官方 FRP 压缩包失败: %w", err)
+	}
+	defer func() { _ = os.Remove(archivePath) }()
 
 	frpcRaw, frpsRaw, licRaw, err := extractFRPMembers(st.AssetName, archiveBytes)
 	if err != nil {
@@ -477,36 +491,19 @@ func (u *UpdateManager) ApplyFRPUpdate(ctx context.Context, proxyOverride *strin
 		return CoreBinaryInfo{}, 0, err
 	}
 
-	smokeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	smokeCmd := exec.CommandContext(smokeCtx, frpcTmp, "-v")
-	childprocess.Configure(smokeCmd)
-	smokeOut, smokeErr := smokeCmd.CombinedOutput()
-	cancel()
-	if smokeErr != nil || len(bytes.TrimSpace(smokeOut)) == 0 {
-		return CoreBinaryInfo{}, 0, fmt.Errorf("新下载的 FRP 核心无法在当前系统运行: %v", smokeErr)
+	// frpc 与 frps 都必须在当前系统跑得起来：只跑 frpc 的部署会静默留下坏 frps（#39）
+	smokeCtx, cancelSmoke := context.WithTimeout(ctx, 4*time.Second)
+	defer cancelSmoke()
+	if err := smokeTestFRPCore(smokeCtx, frpcTmp, "frpc"); err != nil {
+		return CoreBinaryInfo{}, 0, err
+	}
+	if err := smokeTestFRPCore(smokeCtx, frpsTmp, "frps"); err != nil {
+		return CoreBinaryInfo{}, 0, err
 	}
 
 	// Capture simple in-memory backup of existing data/bin/{frpc,frps} for clean in-place rollback
 	prevFrpc, hadPrevFrpc := readOptionalFile(frpcDst)
 	prevFrps, hadPrevFrps := readOptionalFile(frpsDst)
-
-	swapFn := func() error {
-		if err := replaceFileAtomic(frpcTmp, frpcDst, 0o755); err != nil {
-			return fmt.Errorf("替换 %s 失败: %w", frpcName, err)
-		}
-		if err := replaceFileAtomic(frpsTmp, frpsDst, 0o755); err != nil {
-			if hadPrevFrpc {
-				_ = os.WriteFile(frpcDst, prevFrpc, 0o755)
-			} else {
-				_ = os.Remove(frpcDst)
-			}
-			return fmt.Errorf("替换 %s 失败: %w", frpsName, err)
-		}
-		if len(licRaw) > 0 {
-			_ = os.WriteFile(filepath.Join(binDir, "LICENSE"), licRaw, 0o644)
-		}
-		return nil
-	}
 
 	rollbackFn := func() error {
 		var rbErr error
@@ -527,13 +524,58 @@ func (u *UpdateManager) ApplyFRPUpdate(ctx context.Context, proxyOverride *strin
 		return rbErr
 	}
 
+	swapFn := func() error {
+		if err := replaceFileAtomic(frpcTmp, frpcDst, 0o755); err != nil {
+			// 两个失败分支都恢复已替换的核心，绝不能把上一版核心弄丢（#34）
+			if rbErr := rollbackFn(); rbErr != nil {
+				return fmt.Errorf("替换 %s 失败: %w（恢复原核心也失败: %v）", frpcName, err, rbErr)
+			}
+			return fmt.Errorf("替换 %s 失败: %w（已恢复原核心）", frpcName, err)
+		}
+		if err := replaceFileAtomic(frpsTmp, frpsDst, 0o755); err != nil {
+			if rbErr := rollbackFn(); rbErr != nil {
+				return fmt.Errorf("替换 %s 失败: %w（恢复原核心也失败: %v）", frpsName, err, rbErr)
+			}
+			return fmt.Errorf("替换 %s 失败: %w（已恢复原核心）", frpsName, err)
+		}
+		if len(licRaw) > 0 {
+			_ = os.WriteFile(filepath.Join(binDir, "LICENSE"), licRaw, 0o644)
+		}
+		return nil
+	}
+
 	restarted := 0
 	if u.runtime != nil {
 		restarted, err = u.runtime.HotSwapBinaries(swapFn, rollbackFn)
+		// HotSwapBinaries 在 swapFn 报错时只重启实例、不调用 rollback[0]()，
+		// 所以 swapFn 每个失败分支都必须自己恢复原核心，保证重启用的是旧版本（#34）。
 	} else {
 		err = swapFn()
 	}
 	return LocateBinaries(u.dataDir), restarted, err
+}
+
+// smokeTestFRPCore 用 `-v` 对即将落盘的核心做一次自检；任一核心失败都拒绝整体安装，并把 stderr 回给 UI。
+func smokeTestFRPCore(ctx context.Context, binPath, label string) error {
+	cmd := exec.CommandContext(ctx, binPath, "-v")
+	childprocess.Configure(cmd)
+	out, runErr := cmd.CombinedOutput()
+	detail := strings.TrimSpace(string(out))
+	if runErr != nil {
+		return fmt.Errorf("新下载的 %s 核心无法在当前系统运行: %v（%s）", label, runErr, truncateForError(detail, 240))
+	}
+	if detail == "" {
+		return fmt.Errorf("新下载的 %s 核心自检无输出，已拒绝安装", label)
+	}
+	return nil
+}
+
+// truncateForError 截断子进程输出，避免把整段日志塞进 HTTP 错误响应。
+func truncateForError(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "…"
 }
 
 func readOptionalFile(p string) ([]byte, bool) {
@@ -579,19 +621,21 @@ func (u *UpdateManager) ApplyAppUpdate(ctx context.Context, proxyOverride *strin
 		return "", fmt.Errorf("创建临时更新目录失败: %w", err)
 	}
 
-	pkgBytes, err := u.downloadBytes(ctx, client, st.AssetURL, maxUpdateArchiveBytes)
+	pkgBytes, partPath, err := u.downloadBytesResumable(ctx, client, st.AssetURL, maxUpdateArchiveBytes, true)
 	if err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return "", fmt.Errorf("下载新版安装包 (%s) 失败: %w", st.AssetName, err)
 	}
 	got := sha256.Sum256(pkgBytes)
 	if !strings.EqualFold(hex.EncodeToString(got[:]), st.sha256) {
+		discardDownloadedPart(partPath)
 		_ = os.RemoveAll(tmpDir)
 		return "", errors.New("新版安装包 SHA-256 校验未通过，已中止升级")
 	}
 
-	pkgPath := filepath.Join(tmpDir, st.AssetName)
-	if err := os.WriteFile(pkgPath, pkgBytes, 0o755); err != nil {
+	pkgPath := filepath.Join(tmpDir, safeAssetFileName(st.AssetName))
+	// 下载完成且摘要校验通过后才原子改名成正式安装包（#37）
+	if err := commitDownloadedPart(partPath, pkgPath, 0o755); err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return "", err
 	}
@@ -604,41 +648,211 @@ func (u *UpdateManager) ApplyAppUpdate(ctx context.Context, proxyOverride *strin
 	return st.Latest, nil
 }
 
+// downloadBytes 下载 rawURL 到内存。仅用于无法自证完整性的小文件（如官方 SHA-256 清单）：
+// 这类内容不能续传——否则两次请求之间上游若已更新，会拼出前后不一致的脏数据。
 func (u *UpdateManager) downloadBytes(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) ([]byte, error) {
+	data, partPath, err := u.downloadBytesResumable(ctx, client, rawURL, maxBytes, false)
+	// 小文件没有摘要可校验，也不值得留 .part 续传，读完就清掉
+	discardDownloadedPart(partPath)
+	return data, err
+}
+
+// downloadBytesResumable 把 rawURL 下载到 data/updates/<name>.part 并返回完整字节与 .part 路径。
+// resume=true 时从已有 .part 的大小继续（Range: bytes=N-），供调用方按 SHA-256 校验的大文件使用；
+// 调用方校验通过后应调用 commitDownloadedPart 原子落地，失败则 discardDownloadedPart。
+func (u *UpdateManager) downloadBytesResumable(ctx context.Context, client *http.Client, rawURL string, maxBytes int64, resume bool) ([]byte, string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err := validateDownloadURL(parsed, u.allowLocal); err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	updatesDir := filepath.Join(u.dataDir, "updates")
+	if err := os.MkdirAll(updatesDir, 0o700); err != nil {
+		return nil, "", fmt.Errorf("创建更新缓存目录 data/updates 失败: %w", err)
+	}
+	partPath := filepath.Join(updatesDir, downloadPartName(parsed))
+	if !resume {
+		_ = os.Remove(partPath)
+	}
+
+	var offset int64
+	if st, err := os.Stat(partPath); err == nil && !st.IsDir() {
+		offset = st.Size()
+	}
+	if offset > maxBytes {
+		offset = 0
+		_ = os.Remove(partPath)
+	}
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return nil, partPath, ctx.Err()
+		}
+		if _, err := u.downloadAttemptToPart(ctx, client, rawURL, partPath, offset, maxBytes); err != nil {
+			if errors.Is(err, errDownloadRangeStale) {
+				// 上游文件已变（Range 越界）：丢掉旧 .part 从头再来一次
+				offset = 0
+				_ = os.Remove(partPath)
+				lastErr = err
+				continue
+			}
+			return nil, partPath, err
+		}
+		data, err := os.ReadFile(partPath)
+		if err != nil {
+			return nil, partPath, err
+		}
+		if int64(len(data)) > maxBytes {
+			_ = os.Remove(partPath)
+			return nil, partPath, errors.New("下载文件超出安全体积上限")
+		}
+		return data, partPath, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("下载失败")
+	}
+	return nil, partPath, lastErr
+}
+
+// downloadAttemptToPart 发起一次带 Range 的 GET 并把响应追加写入 .part；返回已写入的总字节数。
+func (u *UpdateManager) downloadAttemptToPart(ctx context.Context, client *http.Client, rawURL, partPath string, offset, maxBytes int64) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	req.Header.Set("User-Agent", "KurumiFrp/"+version.Current)
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+
+	writeOffset := offset
+	expected := int64(-1)
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		if offset == 0 {
+			return 0, errors.New("服务器返回了非预期的分段响应")
+		}
+		total, ok := parseContentRangeTotal(resp.Header.Get("Content-Range"))
+		if !ok || total > maxBytes {
+			return 0, errors.New("下载文件超出安全体积上限或分段信息无效")
+		}
+		expected = total
+	case http.StatusOK:
+		// 首次下载，或服务器忽略 Range 只能整包重传：从 0 覆盖写入
+		writeOffset = 0
+		if resp.ContentLength > maxBytes {
+			return 0, errors.New("下载文件超出安全体积上限")
+		}
+		expected = resp.ContentLength
+	case http.StatusRequestedRangeNotSatisfiable:
+		return 0, errDownloadRangeStale
+	default:
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	if resp.ContentLength > maxBytes {
-		return nil, errors.New("下载文件超出安全体积上限")
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+
+	f, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	if int64(len(data)) > maxBytes {
-		return nil, errors.New("下载文件超出安全体积上限")
+	defer f.Close()
+	if err := f.Truncate(writeOffset); err != nil {
+		return 0, err
 	}
-	if resp.ContentLength >= 0 && int64(len(data)) != resp.ContentLength {
-		return nil, io.ErrUnexpectedEOF
+	if _, err := f.Seek(writeOffset, io.SeekStart); err != nil {
+		return 0, err
 	}
-	return data, nil
+	written, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxBytes-writeOffset+1))
+	if copyErr != nil {
+		// 保留已写入的 .part，下次调用可从断点继续
+		return writeOffset + written, copyErr
+	}
+	if writeOffset+written > maxBytes {
+		_ = os.Remove(partPath)
+		return 0, errors.New("下载文件超出安全体积上限")
+	}
+	if expected >= 0 && writeOffset+written != expected {
+		// 长度对不上：留下 .part 供下次续传，不要当成完整文件
+		return writeOffset + written, io.ErrUnexpectedEOF
+	}
+	return writeOffset + written, nil
+}
+
+// downloadPartName 由 URL 生成稳定的 .part 文件名：保留原始文件名便于排查，并用 URL 摘要区分不同版本/仓库。
+func downloadPartName(parsed *url.URL) string {
+	base := path.Base(strings.TrimSpace(parsed.Path))
+	if base == "" || base == "." || base == "/" {
+		base = "download"
+	}
+	var safe strings.Builder
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			safe.WriteRune(r)
+		default:
+			safe.WriteByte('_')
+		}
+	}
+	name := strings.TrimLeft(safe.String(), ".")
+	if name == "" {
+		name = "download"
+	}
+	sum := sha256.Sum256([]byte(parsed.String()))
+	return fmt.Sprintf("%s.%s.part", name, hex.EncodeToString(sum[:4]))
+}
+
+// commitDownloadedPart 在 SHA-256 校验通过后把完整 .part 原子改名为正式文件。
+func commitDownloadedPart(partPath, finalPath string, perm os.FileMode) error {
+	if strings.TrimSpace(partPath) == "" {
+		return errors.New("缺少待落地的下载临时文件")
+	}
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
+		return err
+	}
+	return replaceFileAtomic(partPath, finalPath, perm)
+}
+
+// discardDownloadedPart 删除未通过校验或不再需要的 .part（宽容失败）。
+func discardDownloadedPart(partPath string) {
+	if strings.TrimSpace(partPath) == "" {
+		return
+	}
+	_ = os.Remove(partPath)
+}
+
+// parseContentRangeTotal 解析 Content-Range 的总长度（"bytes 100-199/1000" → 1000）；"*" 表示未知。
+func parseContentRangeTotal(header string) (int64, bool) {
+	s := strings.TrimSpace(header)
+	slash := strings.LastIndexByte(s, '/')
+	if slash < 0 {
+		return 0, false
+	}
+	totalStr := strings.TrimSpace(s[slash+1:])
+	if totalStr == "*" || totalStr == "" {
+		return -1, true
+	}
+	total, err := strconv.ParseInt(totalStr, 10, 64)
+	if err != nil || total < 0 {
+		return 0, false
+	}
+	return total, true
+}
+
+// safeAssetFileName 把发布资产名收敛成安全的纯文件名，避免路径穿越。
+func safeAssetFileName(raw string) string {
+	base := path.Base(strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/")))
+	switch base {
+	case "", ".", "/", "..":
+		return "update-package"
+	}
+	return base
 }
 
 func extractFRPMembers(assetName string, archiveBytes []byte) ([]byte, []byte, []byte, error) {
@@ -720,15 +934,32 @@ func extractFRPMembers(assetName string, archiveBytes []byte) ([]byte, []byte, [
 	return frpcRaw, frpsRaw, licRaw, nil
 }
 
+// replaceFileAtomic 用改名替换目标文件，并保证任何一步失败后目标文件都还可用。
+// 旧实现在 Windows 上先 os.Remove(dst) 再 Rename，第二次 Rename 失败时目标文件已经被删掉（#34）；
+// 现在改为「tmp → dst」失败时先把 dst 备成 .old，再让 tmp 顶替，失败就把 .old 移回。
 func replaceFileAtomic(tmpPath, dstPath string, perm os.FileMode) error {
 	_ = os.Chmod(tmpPath, perm)
+	if err := os.Rename(tmpPath, dstPath); err == nil {
+		return nil
+	}
+	if _, statErr := os.Stat(dstPath); statErr != nil {
+		// 目标不存在时不需要备份，直接再试一次
+		return os.Rename(tmpPath, dstPath)
+	}
+
+	backupPath := dstPath + ".old"
+	_ = os.Remove(backupPath)
+	if err := os.Rename(dstPath, backupPath); err != nil {
+		// 备份失败：目标保持原样，直接报错
+		return err
+	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
-		if runtime.GOOS == "windows" {
-			_ = os.Remove(dstPath)
-			return os.Rename(tmpPath, dstPath)
+		if rbErr := os.Rename(backupPath, dstPath); rbErr != nil {
+			return fmt.Errorf("%w（回退旧文件失败: %v）", err, rbErr)
 		}
 		return err
 	}
+	_ = os.Remove(backupPath)
 	return nil
 }
 
